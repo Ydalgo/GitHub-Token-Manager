@@ -36,13 +36,19 @@ def _default_dirnames() -> tuple[str, str]:
 class PlatformSystemInfoProvider(SystemInfoProvider):
     """Detecta la información del sistema y del intérprete."""
 
+    def __init__(self, config_dir: str | None = None, data_dir: str | None = None) -> None:
+        self._override_config = config_dir
+        self._override_data = data_dir
+
     def get(self) -> SystemInfo:
-        config_dir, data_dir = _default_dirnames()
+        default_cfg, default_data = _default_dirnames()
+        cfg = self._override_config or os.environ.get("GTM_CONFIG_DIR") or default_cfg
+        data = self._override_data or os.environ.get("GTM_DATA_DIR") or default_data
         return SystemInfo(
             os_name=platform.system(),
             arch=platform.machine(),
             machine=platform.node(),
             python_version=platform.python_version(),
-            config_dir=config_dir,
-            data_dir=data_dir,
+            config_dir=str(Path(os.path.expanduser(cfg)).resolve()),
+            data_dir=str(Path(os.path.expanduser(data)).resolve()),
         )

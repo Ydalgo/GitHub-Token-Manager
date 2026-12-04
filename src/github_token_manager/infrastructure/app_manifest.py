@@ -14,6 +14,7 @@ import webbrowser
 from pathlib import Path
 
 from github_token_manager.errors import AuthError, NetworkError, UsageError
+from github_token_manager.infrastructure.pem_store import seal_pem
 
 
 def build_app_manifest(
@@ -74,14 +75,10 @@ def save_manifest_credentials(
     config_dir: str | Path,
     profile: str = "default",
 ) -> dict:
-    """Guarda de forma segura el archivo .pem y config_<perfil>.json sin exponer secretos."""
+    """Guarda de forma segura el archivo .pem.dat sellado y config_<perfil>.json sin exponer secretos."""
     cfg_dir = Path(config_dir)
     cfg_dir.mkdir(parents=True, exist_ok=True)
-    pem_name = f"app_{profile}.pem" if profile != "default" else "app.pem"
-    pem_path = cfg_dir / pem_name
-    pem_path.write_text(str(manifest_data["pem"]), encoding="utf-8")
-    if os.name != "nt":
-        os.chmod(pem_path, 0o600)
+    pem_path = seal_pem(str(manifest_data["pem"]).encode("utf-8"), cfg_dir, profile=profile)
 
     cfg_name = f"config_{profile}.json" if profile != "default" else "config.json"
     cfg_path = cfg_dir / cfg_name
@@ -94,6 +91,8 @@ def save_manifest_credentials(
 
     existing["app_id"] = str(manifest_data["id"])
     existing["private_key_path"] = str(pem_path)
+    if manifest_data.get("slug"):
+        existing["app_slug"] = str(manifest_data["slug"])
     if manifest_data.get("client_id"):
         existing["oauth_client_id"] = str(manifest_data["client_id"])
     cfg_path.write_text(json.dumps(existing, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")

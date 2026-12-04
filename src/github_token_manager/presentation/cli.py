@@ -50,6 +50,8 @@ def build_parser() -> argparse.ArgumentParser:
     """Construye el analizador de argumentos de la CLI."""
     parser = argparse.ArgumentParser(prog=PROG, description="GitHub Token Manager")
     parser.add_argument("--profile", help="Perfil de configuracion y sesion (o GTM_PROFILE)")
+    parser.add_argument("--data-dir", help="Directorio personalizado de datos/respaldos/sesiones (o GTM_DATA_DIR)")
+    parser.add_argument("--config-dir", help="Directorio personalizado de configuracion (o GTM_CONFIG_DIR)")
     sub = parser.add_subparsers(dest="command", required=True)
 
     p_platform = sub.add_parser("platform", help="Diagnostico del sistema")
@@ -77,6 +79,14 @@ def build_parser() -> argparse.ArgumentParser:
 
     p_rev = app_sub.add_parser("revoke", help="Revoca el token temporal de instalacion en cache")
     p_rev.set_defaults(func=_run_app_revoke)
+
+    p_unlock = app_sub.add_parser("unlock", help="Desbloquea temporalmente la clave Nivel 2 (.pem.l2) para esta jornada")
+    p_unlock.add_argument("--passphrase", required=True, help="Frase o PIN de Nivel 2")
+    p_unlock.add_argument("--ttl", type=int, default=7200, help="Duracion de jornada en segundos (por defecto 7200 = 2 h)")
+    p_unlock.set_defaults(func=_run_app_unlock)
+
+    p_lock = app_sub.add_parser("lock", help="Cierra la jornada de Nivel 2 bloqueando el acceso al .pem.l2")
+    p_lock.set_defaults(func=_run_app_lock)
 
     p_doctor = sub.add_parser("doctor", help="Diagnostica configuracion, clave y acceso a GitHub")
     p_doctor.add_argument("--config", help="Ruta alternativa del archivo de configuración")
@@ -111,6 +121,16 @@ def build_parser() -> argparse.ArgumentParser:
         "--confirm-destructive",
         action="store_true",
         help="Confirma explicitamente comandos criticos de cuenta (ej. gh repo delete)",
+    )
+    p_exec.add_argument(
+        "--revoke-after",
+        action="store_true",
+        help="Revoca el token F2 inmediatamente al finalizar el comando",
+    )
+    p_exec.add_argument(
+        "--allow-any-binary",
+        action="store_true",
+        help="Permite ejecutar binarios distintos de git/gh bajo confirmacion humana",
     )
     p_exec.add_argument("cmd", nargs=argparse.REMAINDER, help="Comando a ejecutar (p. ej. -- git push origin main)")
     p_exec.set_defaults(func=_run_exec)
@@ -257,9 +277,19 @@ def build_parser() -> argparse.ArgumentParser:
     p_c_key.add_argument("--passphrase", help="Frase de cifrado opcional (minimo 16 caracteres)")
     p_c_key.set_defaults(func=_run_cloud_init_key)
 
+    p_c_creds = cloud_sub.add_parser("set-credentials", help="Guarda credenciales cifradas para Nextcloud, R2 o S3")
+    p_c_creds.add_argument("--username", help="Usuario WebDAV (Nextcloud)")
+    p_c_creds.add_argument("--password", help="App-password WebDAV (Nextcloud)")
+    p_c_creds.add_argument("--access-key", help="Access Key ID (Cloudflare R2 / AWS S3)")
+    p_c_creds.add_argument("--secret-key", help="Secret Access Key (Cloudflare R2 / AWS S3)")
+    p_c_creds.set_defaults(func=_run_cloud_set_credentials)
+
     p_c_cfg = cloud_sub.add_parser("configure", help="Configura proveedor y destino remoto en nube")
-    p_c_cfg.add_argument("--provider", required=True, choices=["folder", "gdrive", "onedrive", "s3", "rclone"])
-    p_c_cfg.add_argument("--target", required=True, help="Carpeta sincronizada o remoto rclone (ej. s3:mi-bucket)")
+    p_c_cfg.add_argument("--provider", required=True, choices=["folder", "gdrive", "onedrive", "s3", "r2", "nextcloud", "rclone"])
+    p_c_cfg.add_argument("--target", required=True, help="Carpeta, URL WebDAV Nextcloud o bucket R2/S3")
+    p_c_cfg.add_argument("--endpoint", help="Endpoint HTTPS para Cloudflare R2 o S3 compatible")
+    p_c_cfg.add_argument("--region", help="Region S3 (por defecto 'auto' para R2)")
+    p_c_cfg.add_argument("--auto", choices=["on", "off"], help="Subir automaticamente a la nube ante comandos destructivos")
     p_c_cfg.set_defaults(func=_run_cloud_configure)
 
     p_c_push = cloud_sub.add_parser("push", help="Empaqueta, cifra (AES-256-GCM) y sube instantanea a la nube")
@@ -276,13 +306,40 @@ def build_parser() -> argparse.ArgumentParser:
     p_c_res.set_defaults(func=_run_cloud_restore)
 
     p_setup = sub.add_parser("setup", help="Asistente guiado de primera configuracion (GitHub App y copias)")
+    p_setup.add_argument("--guide", action="store_true", help="Muestra comparativa de niveles de seguridad (bondades y defectos)")
     p_setup.add_argument("--manifest", action="store_true", help="Crea la GitHub App con 1 clic en el navegador")
+    p_setup.add_argument("--add-device", action="store_true", help="Añade este ordenador abriendo GitHub y sellando el .pem de Descargas")
+    p_setup.add_argument("--downloads-dir", help="Carpeta de Descargas alternativa para --add-device")
+    p_setup.add_argument("--slug", help="Slug de la GitHub App existente para --add-device")
+    p_setup.add_argument("--export-key", help="Exporta la clave privada cifrada (.gtmenc) para otro equipo")
+    p_setup.add_argument("--import-key", help="Importa una clave privada cifrada (.gtmenc) en este equipo")
+    p_setup.add_argument("--passphrase", help="Frase para exportar/importar clave cifrada (min. 12 caracteres)")
+    p_setup.add_argument("--auto-revoke", choices=["on", "off"], help="Revocar automaticamente token F2 tras cada exec")
+    p_setup.add_argument("--security-level", type=int, choices=[1, 2, 3], help="Nivel de custodia elegido (1, 2 o 3)")
+    p_setup.add_argument("--vault-dir", help="Ruta personalizada donde sellar y guardar el .pem.dat")
+    p_setup.add_argument("--seal-existing", action="store_true", help="Cifra en cualquier momento el .pem actual de config.json")
+    p_setup.add_argument("--delete-plaintext", action="store_true", help="Elimina el .pem en claro original tras sellarlo")
     p_setup.add_argument("--name", default="gtm-proyecto", help="Nombre de la GitHub App a crear")
     p_setup.add_argument("--app-id", help="App ID si ya creaste la GitHub App")
     p_setup.add_argument("--key-path", help="Ruta al archivo .pem si ya creaste la GitHub App")
     p_setup.add_argument("--short", choices=["on", "off"], help="Activar o desactivar copia corta")
     p_setup.add_argument("--long", choices=["on", "off"], help="Activar o desactivar copia larga")
     p_setup.set_defaults(func=_run_setup)
+
+    p_audit = sub.add_parser("audit", help="Verifica integridad del registro de auditoria encadenado")
+    audit_sub = p_audit.add_subparsers(dest="audit_command", required=True)
+    p_audit_ver = audit_sub.add_parser("verify", help="Comprueba la cadena SHA-256 de audit.jsonl")
+    p_audit_ver.set_defaults(func=_run_audit_verify)
+
+    p_broker = sub.add_parser("broker", help="Servicio aislado Nivel 3 (gtm-broker) para custodia del .pem")
+    brk_sub = p_broker.add_subparsers(dest="broker_command", required=True)
+    p_brk_start = brk_sub.add_parser("start", help="Inicia el servidor gtm-broker en primer plano")
+    p_brk_start.add_argument("--pem-path", required=True, help="Ruta privada del .pem o .pem.dat custodiado por el broker")
+    p_brk_start.add_argument("--port", type=int, default=0, help="Puerto loopback opcional")
+    p_brk_start.set_defaults(func=_run_broker_start)
+
+    p_brk_status = brk_sub.add_parser("status", help="Comprueba si gtm-broker esta activo")
+    p_brk_status.set_defaults(func=_run_broker_status)
 
     return parser
 
@@ -349,6 +406,8 @@ def _run_exec(args: argparse.Namespace, deps: dict) -> int:
         cmd,
         token=token,
         confirm_destructive=bool(getattr(args, "confirm_destructive", False)),
+        revoke_after=bool(getattr(args, "revoke_after", False)),
+        allow_any_binary=bool(getattr(args, "allow_any_binary", False)),
     )
 
 
@@ -589,8 +648,28 @@ def _run_cloud_init_key(args: argparse.Namespace, deps: dict) -> int:
     return _emit_json(deps["cloud_backup_use_case"].init_key(passphrase=getattr(args, "passphrase", None)))
 
 
+def _run_cloud_set_credentials(args: argparse.Namespace, deps: dict) -> int:
+    return _emit_json(
+        deps["cloud_backup_use_case"].set_credentials(
+            username=getattr(args, "username", None),
+            password=getattr(args, "password", None),
+            access_key=getattr(args, "access_key", None),
+            secret_key=getattr(args, "secret_key", None),
+        )
+    )
+
+
 def _run_cloud_configure(args: argparse.Namespace, deps: dict) -> int:
-    return _emit_json(deps["cloud_backup_use_case"].configure(args.provider, args.target))
+    auto_arg = getattr(args, "auto", None)
+    return _emit_json(
+        deps["cloud_backup_use_case"].configure(
+            args.provider,
+            args.target,
+            endpoint=getattr(args, "endpoint", None),
+            region=getattr(args, "region", None),
+            auto_cloud=None if auto_arg is None else (auto_arg == "on"),
+        )
+    )
 
 
 def _run_cloud_push(args: argparse.Namespace, deps: dict) -> int:
@@ -649,6 +728,7 @@ def _run_backup_restore(args: argparse.Namespace, deps: dict) -> int:
 def _run_setup(args: argparse.Namespace, deps: dict) -> int:
     short_arg = getattr(args, "short", None)
     long_arg = getattr(args, "long", None)
+    auto_rev_arg = getattr(args, "auto_revoke", None)
     return _emit_json(
         deps["setup_use_case"].execute(
             manifest=bool(getattr(args, "manifest", False)),
@@ -657,8 +737,55 @@ def _run_setup(args: argparse.Namespace, deps: dict) -> int:
             key_path=getattr(args, "key_path", None),
             short_enabled=None if short_arg is None else (short_arg == "on"),
             long_enabled=None if long_arg is None else (long_arg == "on"),
+            add_device=bool(getattr(args, "add_device", False)),
+            downloads_dir=getattr(args, "downloads_dir", None),
+            app_slug=getattr(args, "slug", None),
+            export_key_path=getattr(args, "export_key", None),
+            import_key_path=getattr(args, "import_key", None),
+            passphrase=getattr(args, "passphrase", None),
+            auto_revoke=None if auto_rev_arg is None else (auto_rev_arg == "on"),
+            security_level=getattr(args, "security_level", None),
+            guide=bool(getattr(args, "guide", False)),
+            vault_dir=getattr(args, "vault_dir", None),
+            seal_existing=bool(getattr(args, "seal_existing", False)),
+            delete_plaintext=bool(getattr(args, "delete_plaintext", False)),
         )
     )
+
+
+def _run_audit_verify(args: argparse.Namespace, deps: dict) -> int:
+    del args
+    return _emit_json({"schema": "gtm/v1", "ok": True, "data": deps["audit_log"].verify_chain()})
+
+
+def _run_app_unlock(args: argparse.Namespace, deps: dict) -> int:
+    cfg = deps["config_store"].load()
+    res = deps["unlock_store"].unlock(cfg["private_key_path"], args.passphrase, ttl_seconds=args.ttl)
+    return _emit_json({"schema": "gtm/v1", "ok": True, "data": res})
+
+
+def _run_app_lock(args: argparse.Namespace, deps: dict) -> int:
+    del args
+    return _emit_json({"schema": "gtm/v1", "ok": True, "data": deps["unlock_store"].lock()})
+
+
+def _run_broker_status(args: argparse.Namespace, deps: dict) -> int:
+    del args
+    return _emit_json({"schema": "gtm/v1", "ok": True, "data": deps["broker_status_fn"]()})
+
+
+def _run_broker_start(args: argparse.Namespace, deps: dict) -> int:
+    import time as _time
+
+    srv = deps["broker_factory"](args.pem_path, port=args.port)
+    info = srv.start_background()
+    _emit_json({"schema": "gtm/v1", "ok": True, "data": info})
+    try:
+        while True:
+            _time.sleep(1)
+    except KeyboardInterrupt:
+        srv.stop()
+    return 0
 
 
 def run(argv: list[str] | None = None, deps: dict | None = None) -> int:

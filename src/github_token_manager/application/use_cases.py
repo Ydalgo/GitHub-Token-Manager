@@ -27,7 +27,9 @@ from github_token_manager.application.ports import (
 )
 from github_token_manager.domain.backup_policy import (
     OAUTH_FULL_ACCOUNT_WARNING,
+    is_allowed_exec_binary,
     is_destructive_command,
+    is_protected_branch_force_push,
     requires_explicit_confirmation,
 )
 from github_token_manager.errors import AuthError, UsageError
@@ -307,9 +309,21 @@ class ListInstallationsUseCase:
 class GitCredentialUseCase:
     """Provee credenciales de GitHub a `git` mediante el protocolo credential helper."""
 
-    def __init__(self, session_store: SessionStore, backup_manager: BackupManager | None = None) -> None:
+    def __init__(
+        self,
+        session_store: SessionStore,
+        backup_manager: BackupManager | None = None,
+        revoke_fn=None,
+        config_store: ConfigStore | None = None,
+        audit_log=None,
+        cloud_backup_use_case=None,
+    ) -> None:
         self._session_store = session_store
         self._backup_manager = backup_manager
+        self._revoke_fn = revoke_fn
+        self._config_store = config_store
+        self._audit_log = audit_log
+        self._cloud_backup = cloud_backup_use_case
 
     def execute(self, action: str, attrs: dict[str, str]) -> dict[str, str] | None:
         if action != "get":
@@ -336,9 +350,21 @@ class ExecWithSessionUseCase:
     `https://github.com` sin invocar `sh -c`.
     """
 
-    def __init__(self, session_store: SessionStore, backup_manager: BackupManager | None = None) -> None:
+    def __init__(
+        self,
+        session_store: SessionStore,
+        backup_manager: BackupManager | None = None,
+        revoke_fn=None,
+        config_store: ConfigStore | None = None,
+        audit_log=None,
+        cloud_backup_use_case=None,
+    ) -> None:
         self._session_store = session_store
         self._backup_manager = backup_manager
+        self._revoke_fn = revoke_fn
+        self._config_store = config_store
+        self._audit_log = audit_log
+        self._cloud_backup = cloud_backup_use_case
 
     def build_env(self, base_env: dict[str, str], token: str, is_git: bool = True) -> dict[str, str]:
         env = dict(base_env)
@@ -373,11 +399,32 @@ class ExecWithSessionUseCase:
         token: str | None = None,
         repo_dir: str | None = None,
         confirm_destructive: bool = False,
+        revoke_after: bool = False,
+        allow_any_binary: bool = False,
     ) -> int:
         if not command:
             raise UsageError("INVALID_ARGUMENT", "Indica el comando a ejecutar tras 'gtm exec --'")
+        sub = command[1] if len(command) > 1 else ""
+        if not allow_any_binary and not is_allowed_exec_binary(command):
+            if self._audit_log is not None:
+                self._audit_log.record(command[0], sub, "blocked", "BINARY_NOT_ALLOWED")
+            raise UsageError(
+                "BINARY_NOT_ALLOWED",
+                f"Por seguridad ante prompt injection, 'gtm exec' solo permite 'git' y 'gh' "
+                f"(recibido: '{Path(command[0]).name}'). Usa --allow-any-binary bajo confirmación humana.",
+            )
+        prot, prot_reason = is_protected_branch_force_push(command)
+        if prot and not confirm_destructive:
+            if self._audit_log is not None:
+                self._audit_log.record(command[0], sub, "blocked", "PROTECTED_BRANCH_BLOCKED")
+            raise UsageError(
+                "PROTECTED_BRANCH_BLOCKED",
+                f"Operación bloqueada ({prot_reason}): repite con 'gtm exec --confirm-destructive -- ...'",
+            )
         critical, crit_reason = requires_explicit_confirmation(command)
         if critical and not confirm_destructive:
+            if self._audit_log is not None:
+                self._audit_log.record(command[0], sub, "blocked", "CONFIRMATION_REQUIRED")
             raise UsageError(
                 "CONFIRMATION_REQUIRED",
                 f"Operación crítica de cuenta ({crit_reason}): repite con 'gtm exec --confirm-destructive -- ...'",
@@ -398,8 +445,26 @@ class ExecWithSessionUseCase:
                     env=env,
                     require_remote=require_remote,
                 )
-        completed = runner(command, env=env)
-        return int(completed.returncode)
+                if self._cloud_backup is not None and self._cloud_backup.is_auto_cloud_enabled():
+                    self._cloud_backup.push_snapshot(repo_dir=repo_dir or os.getcwd())
+        auto_revoke = revoke_after
+        if not auto_revoke and self._config_store is not None:
+            try:
+                cfg = self._config_store.load()
+                auto_revoke = bool(cfg.get("auto_revoke_after_exec", False))
+            except UsageError:
+                pass
+        try:
+            completed = runner(command, env=env)
+            if self._audit_log is not None:
+                self._audit_log.record(command[0], sub, f"rc_{completed.returncode}")
+            return int(completed.returncode)
+        finally:
+            if auto_revoke and token is None and self._revoke_fn is not None:
+                try:
+                    self._revoke_fn()
+                except Exception:
+                    pass
 
 
 class StartSessionUseCase:
@@ -832,7 +897,31 @@ class BackupUseCase:
 
 
 class SetupUseCase:
-    """Asistente de primera configuración sin fricción (IDEA-001 + ADR-0007)."""
+    """Asistente de primera configuración sin fricción (IDEA-001 + ADR-0007 + ADR-0009)."""
+
+    SECURITY_LEVELS_GUIDE = [
+        {
+            "level": 1,
+            "name": "Portable Estándar (recomendado por defecto)",
+            "requirements": "Sin permisos de Administrador · Sin PIN diario",
+            "pros": "Cifra el .pem con Windows DPAPI (o 0600 en Linux); 100 % transparente para agentes; protege frente a robo de disco y otros usuarios.",
+            "cons": "Un proceso malicioso bajo tu misma sesión de Windows podría invocar DPAPI.",
+        },
+        {
+            "level": 2,
+            "name": "Portable Reforzado por Jornada (opcional)",
+            "requirements": "Sin Admin · Desbloqueo manual al iniciar jornada (1-2 h)",
+            "pros": "Bloquea el uso silencioso cuando la jornada está cerrada sin frenar cada git push.",
+            "cons": "Requiere interacción humana al iniciar jornada; no apto para agentes 24/7 sin supervisión.",
+        },
+        {
+            "level": 3,
+            "name": "Servicio Aislado gtm-broker (opcional avanzado)",
+            "requirements": "Requiere permisos de Administrador 1 vez al instalar · Sin PIN diario",
+            "pros": "Ni tu usuario ni los agentes tienen acceso de lectura al .pem.",
+            "cons": "Requiere privilegios de Administrador durante el alta inicial en el equipo.",
+        },
+    ]
 
     def __init__(
         self,
@@ -840,11 +929,38 @@ class SetupUseCase:
         profile: str,
         manifest_wizard,
         backup_manager: BackupManager | None = None,
+        pem_sealer=None,
+        pem_exporter=None,
+        pem_importer=None,
+        device_capturer=None,
     ) -> None:
         self._config_dir = Path(config_dir)
         self._profile = profile
         self._manifest_wizard = manifest_wizard
         self._backup = backup_manager
+        self._pem_sealer = pem_sealer
+        self._pem_exporter = pem_exporter
+        self._pem_importer = pem_importer
+        self._device_capturer = device_capturer
+
+    def _cfg_path(self) -> Path:
+        cfg_name = f"config_{self._profile}.json" if self._profile != "default" else "config.json"
+        return self._config_dir / cfg_name
+
+    def _update_cfg_fields(self, updates: dict) -> Path:
+        import json as _json
+
+        self._config_dir.mkdir(parents=True, exist_ok=True)
+        cfg_path = self._cfg_path()
+        data: dict = {}
+        if cfg_path.is_file():
+            try:
+                data = _json.loads(cfg_path.read_text(encoding="utf-8"))
+            except (OSError, _json.JSONDecodeError):
+                data = {}
+        data.update(updates)
+        cfg_path.write_text(_json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        return cfg_path
 
     def execute(
         self,
@@ -854,27 +970,123 @@ class SetupUseCase:
         key_path: str | None = None,
         short_enabled: bool | None = None,
         long_enabled: bool | None = None,
+        add_device: bool = False,
+        downloads_dir: str | None = None,
+        app_slug: str | None = None,
+        export_key_path: str | None = None,
+        import_key_path: str | None = None,
+        passphrase: str | None = None,
+        auto_revoke: bool | None = None,
+        security_level: int | None = None,
+        guide: bool = False,
+        vault_dir: str | None = None,
+        seal_existing: bool = False,
+        delete_plaintext: bool = False,
     ) -> dict:
+        if guide:
+            return {
+                "schema": "gtm/v1",
+                "ok": True,
+                "data": {
+                    "profile": self._profile,
+                    "security_levels": self.SECURITY_LEVELS_GUIDE,
+                    "auto_revoke_note": "Opcional: revoca el token F2 inmediatamente al terminar cada comando (--revoke-after / auto_revoke_after_exec).",
+                },
+            }
+
+        target_vault = Path(vault_dir).resolve() if vault_dir else self._config_dir
         app_result: dict | None = None
         if manifest:
-            app_result = self._manifest_wizard(app_name, self._config_dir, self._profile)
-        elif app_id and key_path:
-            self._config_dir.mkdir(parents=True, exist_ok=True)
-            cfg_name = f"config_{self._profile}.json" if self._profile != "default" else "config.json"
-            cfg_path = self._config_dir / cfg_name
+            app_result = self._manifest_wizard(app_name, target_vault, self._profile)
+        elif add_device:
+            if self._device_capturer is None:
+                raise UsageError("INTERNAL_ERROR", "Captura de dispositivo no disponible")
+            dl = Path(downloads_dir) if downloads_dir else (Path.home() / "Downloads")
+            slug = app_slug
+            if not slug and self._cfg_path().is_file():
+                import json as _json
+
+                try:
+                    slug = _json.loads(self._cfg_path().read_text(encoding="utf-8")).get("app_slug")
+                except (OSError, _json.JSONDecodeError):
+                    slug = None
+            app_result = self._device_capturer(dl, target_vault, self._profile, app_slug=slug)
+        elif import_key_path:
+            if self._pem_importer is None:
+                raise UsageError("INTERNAL_ERROR", "Importador de clave cifrada no disponible")
+            if not passphrase:
+                raise UsageError("INVALID_ARGUMENT", "Debes indicar --passphrase para importar la clave cifrada")
+            app_result = self._pem_importer(import_key_path, passphrase, target_vault, profile=self._profile)
+        elif seal_existing:
+            if self._pem_sealer is None:
+                raise UsageError("INTERNAL_ERROR", "Sellador de clave no disponible")
             import json as _json
 
-            cfg_path.write_text(
-                _json.dumps({"app_id": app_id.strip(), "private_key_path": key_path.strip()}, ensure_ascii=False, indent=2)
-                + "\n",
-                encoding="utf-8",
-            )
+            if not self._cfg_path().is_file():
+                raise UsageError("CONFIG_ERROR", "No hay config.json existente para sellar")
+            cur_key = _json.loads(self._cfg_path().read_text(encoding="utf-8")).get("private_key_path")
+            if not cur_key:
+                raise UsageError("CONFIG_ERROR", "Falta private_key_path en config.json")
+            src_pem = Path(os.path.expanduser(cur_key))
+            if not src_pem.is_file():
+                raise UsageError("CONFIG_ERROR", f"No se encuentra la clave privada en: {src_pem}")
+            from github_token_manager.errors import AppError as _AppError  # noqa: F401
+
+            sealed = self._pem_sealer(src_pem.read_bytes(), target_vault, profile=self._profile)
+            deleted = False
+            if delete_plaintext and src_pem.resolve() != sealed.resolve() and src_pem.suffix.lower() == ".pem":
+                src_pem.unlink(missing_ok=True)
+                deleted = True
+            cfg_path = self._update_cfg_fields({"private_key_path": str(sealed)})
+            app_result = {
+                "sealed": True,
+                "sealed_key_path": str(sealed),
+                "config_path": str(cfg_path),
+                "deleted_plaintext": deleted,
+            }
+        elif app_id and key_path:
+            final_key_path = key_path.strip()
+            if self._pem_sealer is not None:
+                src_pem = Path(os.path.expanduser(final_key_path))
+                if not src_pem.is_file():
+                    raise UsageError("CONFIG_ERROR", f"No se encuentra la clave privada en: {src_pem}")
+                sealed = self._pem_sealer(src_pem.read_bytes(), target_vault, profile=self._profile)
+                if delete_plaintext and src_pem.resolve() != sealed.resolve() and src_pem.suffix.lower() == ".pem":
+                    src_pem.unlink(missing_ok=True)
+                final_key_path = str(sealed)
+            cfg_path = self._update_cfg_fields({"app_id": app_id.strip(), "private_key_path": final_key_path})
             app_result = {
                 "configured": True,
                 "app_id": app_id.strip(),
                 "config_path": str(cfg_path),
-                "private_key_path": key_path.strip(),
+                "private_key_path": final_key_path,
+                "sealed": self._pem_sealer is not None,
             }
+
+        export_result: dict | None = None
+        if export_key_path:
+            if self._pem_exporter is None:
+                raise UsageError("INTERNAL_ERROR", "Exportador de clave cifrada no disponible")
+            if not passphrase:
+                raise UsageError("INVALID_ARGUMENT", "Debes indicar --passphrase (min. 12 caracteres) para exportar")
+            import json as _json
+
+            if not self._cfg_path().is_file():
+                raise UsageError("CONFIG_ERROR", "No hay configuración de GitHub App para exportar")
+            cur_key = _json.loads(self._cfg_path().read_text(encoding="utf-8")).get("private_key_path")
+            if not cur_key:
+                raise UsageError("CONFIG_ERROR", "Falta private_key_path en config.json")
+            export_result = self._pem_exporter(cur_key, export_key_path, passphrase)
+
+        policy_updates: dict = {}
+        if auto_revoke is not None:
+            policy_updates["auto_revoke_after_exec"] = auto_revoke
+        if security_level is not None:
+            if security_level not in (1, 2, 3):
+                raise UsageError("INVALID_ARGUMENT", "security_level debe ser 1, 2 o 3")
+            policy_updates["pem_security_level"] = security_level
+        if policy_updates:
+            self._update_cfg_fields(policy_updates)
 
         backup_result: dict | None = None
         if self._backup is not None:
@@ -890,14 +1102,17 @@ class SetupUseCase:
                 "profile": self._profile,
                 "recommended_auth": "GitHub App acotada por proyecto",
                 "oauth_warning": OAUTH_FULL_ACCOUNT_WARNING,
+                "security_levels": self.SECURITY_LEVELS_GUIDE,
                 "app_setup": app_result,
+                "export_result": export_result,
+                "policy_updates": policy_updates or None,
                 "backup_config": backup_result,
             },
         }
 
 
 class CloudBackupUseCase:
-    """Orquesta copias remotas cifradas en la nube E2EE (ADR-0008)."""
+    """Orquesta copias remotas cifradas en la nube E2EE (ADR-0008 + ADR-0010)."""
 
     def __init__(
         self,
@@ -907,6 +1122,7 @@ class CloudBackupUseCase:
         encrypt_fn,
         decrypt_fn,
         git_bin: str = "git",
+        credential_store=None,
     ) -> None:
         self._key_store = key_store
         self._config_store = config_store
@@ -914,6 +1130,11 @@ class CloudBackupUseCase:
         self._encrypt = encrypt_fn
         self._decrypt = decrypt_fn
         self._git_bin = git_bin
+        self._cred_store = credential_store
+
+    def is_auto_cloud_enabled(self) -> bool:
+        cfg = self._config_store.load()
+        return bool(cfg and cfg.get("auto_cloud", False))
 
     def init_key(self, passphrase: str | None = None) -> dict:
         if passphrase is not None:
@@ -922,14 +1143,44 @@ class CloudBackupUseCase:
             data = self._key_store.generate_if_missing()
         return {"schema": "gtm/v1", "ok": True, "data": data}
 
-    def configure(self, provider: str, target: str) -> dict:
-        return {"schema": "gtm/v1", "ok": True, "data": self._config_store.save(provider, target)}
+    def set_credentials(
+        self,
+        username: str | None = None,
+        password: str | None = None,
+        access_key: str | None = None,
+        secret_key: str | None = None,
+    ) -> dict:
+        if self._cred_store is None:
+            raise UsageError("INTERNAL_ERROR", "Almacén de credenciales cloud no disponible")
+        creds = {
+            "username": username or "",
+            "password": password or "",
+            "access_key_id": access_key or "",
+            "secret_access_key": secret_key or "",
+        }
+        return {"schema": "gtm/v1", "ok": True, "data": self._cred_store.save_credentials(creds)}
+
+    def configure(
+        self,
+        provider: str,
+        target: str,
+        endpoint: str | None = None,
+        region: str | None = None,
+        auto_cloud: bool | None = None,
+    ) -> dict:
+        return {
+            "schema": "gtm/v1",
+            "ok": True,
+            "data": self._config_store.save(
+                provider, target, endpoint=endpoint, region=region, auto_cloud=auto_cloud
+            ),
+        }
 
     def _active_provider(self):
         cfg = self._config_store.load()
         if not cfg:
             raise UsageError("CONFIG_ERROR", "Configura primero el destino cloud con 'gtm backup cloud configure'")
-        return self._provider_factory(cfg["provider"], cfg["target"])
+        return self._provider_factory(cfg["provider"], cfg["target"], cfg)
 
     def _active_secret(self) -> bytes:
         secret = self._key_store.load_secret()

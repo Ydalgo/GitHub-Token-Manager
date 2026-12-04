@@ -41,10 +41,12 @@ def run_menu(
 
         try:
             choice = input_fn("\nElige una opcion: ").strip()
-        except EOFError:
+        except (EOFError, KeyboardInterrupt):
+            _auto_revoke_on_exit(deps)
             return 0
 
         if choice == "0":
+            _auto_revoke_on_exit(deps)
             return 0
 
         try:
@@ -211,7 +213,7 @@ def _handle_backup(deps: dict, input_fn: Callable[[str], str], output_fn: Callab
     if uc is None:
         output_fn("Gestor de copias no disponible.")
         return
-    output_fn("1) Ver estado y estadisticas  2) Listar instantaneas  3) Configurar copias  4) Restaurar")
+    output_fn("1) Ver estado y estadisticas  2) Listar instantaneas  3) Configurar copias  4) Restaurar  5) Nube cifrada (E2EE)")
     sub = input_fn("Elige accion [1]: ").strip() or "1"
     if sub == "1":
         _print_result(output_fn, uc.stats())
@@ -232,8 +234,56 @@ def _handle_backup(deps: dict, input_fn: Callable[[str], str], output_fn: Callab
         path = input_fn("Ruta parcial a recuperar (vacio=repositorio completo): ").strip() or None
         target = input_fn("Directorio destino (vacio=actual si es parcial): ").strip() or None
         _print_result(output_fn, uc.restore_snapshot(snap, target_dir=target, path=path))
+    elif sub == "5":
+        _handle_cloud_backup(deps, input_fn, output_fn)
     else:
         output_fn("Accion no valida.")
+
+
+def _handle_cloud_backup(deps: dict, input_fn: Callable[[str], str], output_fn: Callable[[str], None]) -> None:
+    cuc = deps.get("cloud_backup_use_case")
+    if cuc is None:
+        output_fn("Respaldo en nube no disponible.")
+        return
+    output_fn("1) Generar clave E2EE  2) Configurar destino (Nextcloud/R2/S3/Carpeta)  3) Subir copia  4) Listar  5) Restaurar")
+    act = input_fn("Elige accion [1]: ").strip() or "1"
+    if act == "1":
+        _print_result(output_fn, cuc.init_key())
+    elif act == "2":
+        prov = input_fn("Proveedor (nextcloud / r2 / s3 / folder / rclone): ").strip().lower()
+        target = input_fn("Destino (URL WebDAV, bucket o carpeta): ").strip()
+        endpoint = None
+        if prov in ("r2", "s3"):
+            endpoint = input_fn("Endpoint HTTPS (ej. https://<id>.r2.cloudflarestorage.com): ").strip()
+            ak = input_fn("Access Key ID: ").strip()
+            sk = input_fn("Secret Access Key: ").strip()
+            cuc.set_credentials(access_key=ak, secret_key=sk)
+        elif prov == "nextcloud":
+            user = input_fn("Usuario Nextcloud: ").strip()
+            pwd = input_fn("App Password Nextcloud: ").strip()
+            cuc.set_credentials(username=user, password=pwd)
+        auto = input_fn("Subida automatica ante comandos destructivos? [s/N]: ").strip().lower() == "s"
+        _print_result(output_fn, cuc.configure(prov, target, endpoint=endpoint, auto_cloud=auto))
+    elif act == "3":
+        _print_result(output_fn, cuc.push_snapshot())
+    elif act == "4":
+        _print_result(output_fn, cuc.list_remote())
+    elif act == "5":
+        rkey = input_fn("Clave remota (.gtmenc): ").strip()
+        tgt = input_fn("Directorio destino limpio: ").strip()
+        _print_result(output_fn, cuc.restore_remote(rkey, tgt))
+    else:
+        output_fn("Accion no valida.")
+
+
+def _auto_revoke_on_exit(deps: dict) -> None:
+    uc = deps.get("app_revoke_use_case")
+    if uc is None:
+        return
+    try:
+        uc.execute()
+    except Exception:
+        pass
 
 
 def _handle_setup(deps: dict, input_fn: Callable[[str], str], output_fn: Callable[[str], None]) -> None:
@@ -241,16 +291,59 @@ def _handle_setup(deps: dict, input_fn: Callable[[str], str], output_fn: Callabl
     if uc is None:
         output_fn("Asistente de configuracion no disponible.")
         return
-    output_fn("Se recomienda GitHub App acotada por proyecto frente a OAuth completo (toda la cuenta).")
-    mode = input_fn("1) Crear GitHub App con 1 clic (navegador)  2) Introducir App ID y .pem manual [1]: ").strip() or "1"
+    output_fn("=== Niveles opcionales de custodia del .pem (elige el que prefieras) ===")
+    guide = uc.execute(guide=True)["data"]["security_levels"]
+    for item in guide:
+        output_fn(f"  [{item['level']}] {item['name']} ({item['requirements']})")
+        output_fn(f"      + Bondades: {item['pros']}")
+        output_fn(f"      - Defectos: {item['cons']}")
+    lvl_raw = input_fn("Nivel de custodia [1/2/3] (1): ").strip() or "1"
+    sec_level = int(lvl_raw) if lvl_raw in ("1", "2", "3") else 1
+    auto_rev = input_fn("Activar revocacion automatica tras cada comando? [s/N]: ").strip().lower() == "s"
+
+    output_fn("1) Crear GitHub App con 1 clic  2) Añadir este PC a App existente (Descargas)  3) Manual (App ID + .pem)")
+    mode = input_fn("Elige opcion [1]: ").strip() or "1"
     short_in = input_fn("Activar copia corta (7d)? [S/n]: ").strip().lower()
     long_in = input_fn("Activar copia larga (45d)? [S/n]: ").strip().lower()
     short_enabled = False if short_in == "n" else True
     long_enabled = False if long_in == "n" else True
     if mode == "1":
         name = input_fn("Nombre para tu GitHub App [gtm-proyecto]: ").strip() or "gtm-proyecto"
-        _print_result(output_fn, uc.execute(manifest=True, app_name=name, short_enabled=short_enabled, long_enabled=long_enabled))
+        _print_result(
+            output_fn,
+            uc.execute(
+                manifest=True,
+                app_name=name,
+                short_enabled=short_enabled,
+                long_enabled=long_enabled,
+                auto_revoke=auto_rev,
+                security_level=sec_level,
+            ),
+        )
+    elif mode == "2":
+        slug = input_fn("Slug de tu GitHub App (vacio=lista general): ").strip() or None
+        _print_result(
+            output_fn,
+            uc.execute(
+                add_device=True,
+                app_slug=slug,
+                short_enabled=short_enabled,
+                long_enabled=long_enabled,
+                auto_revoke=auto_rev,
+                security_level=sec_level,
+            ),
+        )
     else:
         app_id = input_fn("App ID: ").strip()
         key_path = input_fn("Ruta al archivo .pem: ").strip()
-        _print_result(output_fn, uc.execute(app_id=app_id, key_path=key_path, short_enabled=short_enabled, long_enabled=long_enabled))
+        _print_result(
+            output_fn,
+            uc.execute(
+                app_id=app_id,
+                key_path=key_path,
+                short_enabled=short_enabled,
+                long_enabled=long_enabled,
+                auto_revoke=auto_rev,
+                security_level=sec_level,
+            ),
+        )

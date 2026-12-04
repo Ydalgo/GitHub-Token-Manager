@@ -19,6 +19,17 @@ Registro cronológico inverso de los cambios relevantes del proyecto. El resumen
 | Nube cifrada (`ADR-0008`) | `cloud_crypto.py` (AES-256-GCM + DPAPI/`0600`), `cloud_providers.py` (`folder` y `rclone`), `CloudBackupUseCase`, `gtm backup cloud *` y `tests/unit/test_cloud_backup.py`; movida [IDEA-002](../IDEAS/IMPLEMENTADAS/IDEA-002-respaldo-remoto-nube-cifrado.md) a `IMPLEMENTADAS/` | Implementado |
 | Pruebas | Suite completa en Windows: **96 pruebas en verde** (84 unitarias, 8 integración, 4 conformidad) | En verde |
 
+## 2026-12-04 — Custodia cifrada del .pem, alta de dispositivos y revocación reforzada (ADR-0009)
+
+| Área | Cambio | Estado |
+|---|---|---|
+| Custodia `.pem` (`ADR-0009`) | `pem_store.py` (sellado `.pem.dat` DPAPI/`0600`, exportación/importación `.gtmenc`, `--add-device` con captura y borrado del `.pem` en `Descargas`), rutas personalizables (`--data-dir`/`GTM_DATA_DIR`, `--config-dir`/`GTM_CONFIG_DIR`, `--vault-dir`), cifrado posterior (`--seal-existing --delete-plaintext`), soporte en `FileKeyProvider` y `save_manifest_credentials` | Implementado |
+| Revocación y UX | `--revoke-after` / `auto_revoke_after_exec` en `ExecWithSessionUseCase`, auto-revocación al salir de `menu.py`, comparativa de niveles (bondades/defectos) en `gtm setup` y punto 7 en `SKILL.md` / `agent_integrator.py` | Implementado |
+| Pruebas | `tests/unit/test_pem_vault_and_revoke.py` (7 pruebas); suite completa en **103 pruebas en verde** | En verde |
+| Anti-prompt-injection | Lista blanca `git`/`gh` por defecto en `gtm exec` (`BINARY_NOT_ALLOWED`), bloqueo de `push --force` sobre `main`/`master`/`release/*` (`PROTECTED_BRANCH_BLOCKED`) y registro `audit.jsonl` encadenado por SHA-256 (`gtm audit verify`) | Implementado |
+| Nube nativa (`ADR-0010`) | `NextcloudWebDavCloudProvider` (WebDAV HTTPS), `S3CompatibleCloudProvider` (Cloudflare R2 y AWS S3 con firma SigV4), `CloudCredentialStore` (DPAPI/`0600`), subida automática `--auto on|off`, submenú en `menu.py` y pruebas HTTP simuladas (suite en **104 pruebas en verde**) | Implementado |
+| Niveles 2 y 3 (`ADR-0009`) | `PemUnlockSessionStore` (`.pem.l2` AES-256-GCM + `gtm app unlock|lock`), `broker.py` (`GtmBrokerServer` + `BrokerTokenSigner` + `gtm broker start|status`) y suite en **105 pruebas en verde** | Implementado |
+
 ## 2026-12-04 — Verificación real de F2 (aislamiento y revocación) e IDEA-001
 
 | Área | Cambio | Estado |

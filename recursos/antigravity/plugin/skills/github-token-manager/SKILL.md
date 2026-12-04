@@ -22,3 +22,5 @@ Cuando necesites ejecutar `git push`, `git pull`, `git fetch`, `git clone` o `gh
 6. Respaldo automático y recuperación ante errores (`gtm backup`):
    - Antes de comandos destructivos en `exec -- ...`, `gtm` guarda instantáneas locales *append-only* (`short` y `long`).
    - Si borras o sustituyes código por error, consulta `backup status`, `backup stats` o `backup list`, compara con `backup diff --snapshot <ID> --path <RUTA>` y recupera el fichero de forma autónoma con `backup restore --snapshot <ID> --path <RUTA>` (o `--target <DIR>` / `--push-to <REMOTO>` si es un repo completo).
+7. Revocación reforzada tras terminar tarea:
+   - Al concluir una tarea sensible con token F2 (o si el usuario prefiere minimizar ventana), ejecuta `"<GTM_DIR>\lanzador.cmd" app revoke` (o usa `exec --revoke-after -- <comando>`).

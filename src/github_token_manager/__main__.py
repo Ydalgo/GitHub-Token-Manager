@@ -39,12 +39,28 @@ from github_token_manager.infrastructure.agent_integrator import (
     uninstall_agent_integration,
 )
 from github_token_manager.infrastructure.app_manifest import run_manifest_wizard
+from github_token_manager.infrastructure.audit_log import HashChainedAuditLog
+from github_token_manager.infrastructure.broker import BrokerDescriptorStore, BrokerTokenSigner, GtmBrokerServer
 from github_token_manager.infrastructure.backup_store import GitBackupManager
-from github_token_manager.infrastructure.cloud_crypto import CloudKeyStore, decrypt_file, encrypt_file
+from github_token_manager.infrastructure.cloud_crypto import (
+    CloudCredentialStore,
+    CloudKeyStore,
+    decrypt_file,
+    encrypt_file,
+)
 from github_token_manager.infrastructure.cloud_providers import (
     CloudConfigStore,
     LocalSyncFolderCloudProvider,
+    NextcloudWebDavCloudProvider,
     RcloneCloudProvider,
+    S3CompatibleCloudProvider,
+)
+from github_token_manager.infrastructure.pem_store import (
+    PemUnlockSessionStore,
+    capture_pem_from_downloads,
+    export_encrypted_pem,
+    import_encrypted_pem,
+    seal_pem,
 )
 from github_token_manager.infrastructure.oauth import GitHubOAuthDeviceFlow
 from github_token_manager.infrastructure.clock import SystemClock
@@ -80,13 +96,20 @@ def _build_token_signer():
         return None
 
 
-def _extract_profile(argv: list[str] | None, binding_store: ProjectBindingStore | None = None) -> str:
+def _extract_flag(argv: list[str] | None, flag: str) -> str | None:
     args = argv if argv is not None else sys.argv[1:]
     for idx, item in enumerate(args):
-        if item == "--profile" and idx + 1 < len(args):
+        if item == flag and idx + 1 < len(args):
             return args[idx + 1]
-        if item.startswith("--profile="):
+        if item.startswith(f"{flag}="):
             return item.split("=", 1)[1]
+    return None
+
+
+def _extract_profile(argv: list[str] | None, binding_store: ProjectBindingStore | None = None) -> str:
+    cli_val = _extract_flag(argv, "--profile")
+    if cli_val:
+        return cli_val
     env_profile = os.environ.get("GTM_PROFILE")
     if env_profile:
         return env_profile
@@ -99,7 +122,10 @@ def _extract_profile(argv: list[str] | None, binding_store: ProjectBindingStore 
 
 def main(argv: list[str] | None = None) -> int:
     """Cablea las dependencias y ejecuta la CLI."""
-    system_info_provider = PlatformSystemInfoProvider()
+    system_info_provider = PlatformSystemInfoProvider(
+        config_dir=_extract_flag(argv, "--config-dir"),
+        data_dir=_extract_flag(argv, "--data-dir"),
+    )
     info = system_info_provider.get()
     binding_store = ProjectBindingStore(info.data_dir)
     profile = _extract_profile(argv, binding_store=binding_store)
@@ -117,7 +143,30 @@ def main(argv: list[str] | None = None) -> int:
         git_bin=git_bin,
     )
 
-    def _cloud_provider_factory(provider: str, target: str):
+    cloud_cred_store = CloudCredentialStore(info.data_dir, profile=profile)
+
+    def _cloud_provider_factory(provider: str, target: str, cfg: dict | None = None):
+        cfg = cfg or {}
+        if provider == "nextcloud":
+            creds = cloud_cred_store.load_credentials() or {}
+            if not creds.get("username") or not creds.get("password"):
+                raise UsageError("CONFIG_ERROR", "Faltan credenciales de Nextcloud; usa 'gtm backup cloud set-credentials'")
+            return NextcloudWebDavCloudProvider(target, creds["username"], creds["password"])
+        if provider in ("r2", "s3"):
+            creds = cloud_cred_store.load_credentials() or {}
+            if not creds.get("access_key_id") or not creds.get("secret_access_key"):
+                raise UsageError("CONFIG_ERROR", f"Faltan claves de {provider.upper()}; usa 'gtm backup cloud set-credentials'")
+            endpoint = cfg.get("endpoint")
+            if not endpoint:
+                raise UsageError("CONFIG_ERROR", f"Falta --endpoint para {provider.upper()}")
+            return S3CompatibleCloudProvider(
+                endpoint_url=endpoint,
+                bucket=target,
+                access_key_id=creds["access_key_id"],
+                secret_access_key=creds["secret_access_key"],
+                region=cfg.get("region", "auto" if provider == "r2" else "us-east-1"),
+                label=provider,
+            )
         if provider == "folder" or Path(target).exists() or (len(target) > 1 and target[1] == ":"):
             return LocalSyncFolderCloudProvider(target, label=provider)
         rclone_info = detect_tool("rclone", [project_root / "binarios" / "rclone.exe", project_root / "binarios" / "rclone"])
@@ -131,6 +180,7 @@ def main(argv: list[str] | None = None) -> int:
         encrypt_fn=encrypt_file,
         decrypt_fn=decrypt_file,
         git_bin=git_bin,
+        credential_store=cloud_cred_store,
     )
 
     whoami_use_case = WhoAmIUseCase(github_api=UrllibGitHubApiClient())
@@ -141,45 +191,61 @@ def main(argv: list[str] | None = None) -> int:
         session_store=session_store,
     )
 
+    app_revoke_uc = RevokeInstallationTokenUseCase(
+        github_api=UrllibGitHubApiClient(),
+        token_cache=token_cache,
+        session_store=session_store,
+    )
+
+    unlock_store = PemUnlockSessionStore(info.data_dir, profile=profile)
+    key_provider = FileKeyProvider(unlock_store=unlock_store)
+    broker_desc_store = BrokerDescriptorStore(info.data_dir, profile=profile)
+    effective_signer = token_signer
+    try:
+        loaded_cfg = config_store.load()
+        if loaded_cfg.get("pem_security_level") == 3 and (argv or sys.argv[1:])[:1] != ["broker"]:
+            effective_signer = BrokerTokenSigner(broker_desc_store)
+    except Exception:
+        pass
+
     deps: dict = {
         "platform_use_case": PlatformInfoUseCase(system_info_provider),
         "config_store": config_store,
-        "key_provider": FileKeyProvider(),
-        "token_signer": token_signer,
+        "key_provider": key_provider,
+        "unlock_store": unlock_store,
+        "broker_desc_store": broker_desc_store,
+        "raw_token_signer": token_signer,
+        "token_signer": effective_signer,
         "clock": SystemClock(),
         "github_api": UrllibGitHubApiClient(),
         "app_verify_use_case": AppVerifyUseCase(
             config_store=config_store,
-            key_provider=FileKeyProvider(),
-            token_signer=token_signer,
+            key_provider=key_provider,
+            token_signer=effective_signer,
             clock=SystemClock(),
             github_api=UrllibGitHubApiClient(),
         ),
         "app_installations_use_case": ListInstallationsUseCase(
             config_store=config_store,
-            key_provider=FileKeyProvider(),
-            token_signer=token_signer,
+            key_provider=key_provider,
+            token_signer=effective_signer,
             clock=SystemClock(),
             github_api=UrllibGitHubApiClient(),
         ),
         "app_token_use_case": CreateInstallationTokenUseCase(
             config_store=config_store,
-            key_provider=FileKeyProvider(),
-            token_signer=token_signer,
+            key_provider=key_provider,
+            token_signer=effective_signer,
             clock=SystemClock(),
             github_api=UrllibGitHubApiClient(),
             session_store=session_store,
             token_cache=token_cache,
         ),
-        "app_revoke_use_case": RevokeInstallationTokenUseCase(
-            github_api=UrllibGitHubApiClient(),
-            token_cache=token_cache,
-            session_store=session_store,
-        ),
+        "app_revoke_use_case": app_revoke_uc,
         "doctor_use_case": DoctorUseCase(
             config_store=config_store,
-            key_provider=FileKeyProvider(),
-            token_signer=token_signer,
+            key_provider=key_provider,
+            token_signer=effective_signer,
             clock=SystemClock(),
             github_api=UrllibGitHubApiClient(),
         ),
@@ -187,7 +253,19 @@ def main(argv: list[str] | None = None) -> int:
         "session_store": session_store,
         "binding_store": binding_store,
         "git_credential_use_case": GitCredentialUseCase(session_store),
-        "exec_use_case": ExecWithSessionUseCase(session_store, backup_manager=backup_manager),
+        "exec_use_case": ExecWithSessionUseCase(
+            session_store,
+            backup_manager=backup_manager,
+            revoke_fn=app_revoke_uc.execute,
+            config_store=config_store,
+            audit_log=HashChainedAuditLog(info.data_dir, profile=profile),
+            cloud_backup_use_case=cloud_backup_uc,
+        ),
+        "audit_log": HashChainedAuditLog(info.data_dir, profile=profile),
+        "broker_factory": lambda pem_path, port=0: GtmBrokerServer(
+            pem_path=pem_path, signer=token_signer, descriptor_store=broker_desc_store, port=port
+        ),
+        "broker_status_fn": lambda: BrokerTokenSigner(broker_desc_store).status(),
         "backup_use_case": BackupUseCase(backup_manager, session_store=session_store),
         "cloud_backup_use_case": cloud_backup_uc,
         "setup_use_case": SetupUseCase(
@@ -197,6 +275,12 @@ def main(argv: list[str] | None = None) -> int:
                 name, cdir, profile=prof, notify=lambda msg: print(msg, file=sys.stderr, flush=True)
             ),
             backup_manager=backup_manager,
+            pem_sealer=seal_pem,
+            pem_exporter=export_encrypted_pem,
+            pem_importer=import_encrypted_pem,
+            device_capturer=lambda dl, cdir, prof, app_slug=None: capture_pem_from_downloads(
+                dl, cdir, profile=prof, app_slug=app_slug, notify=lambda msg: print(msg, file=sys.stderr, flush=True)
+            ),
         ),
         "login_use_case": login_use_case,
         "start_use_case": StartSessionUseCase(

@@ -123,3 +123,41 @@ class CloudKeyStore:
             return base64.b64decode(decoded)
         except Exception as exc:
             raise UsageError("CONFIG_ERROR", "No se pudo leer la clave maestra de nube del perfil") from exc
+
+
+class CloudCredentialStore:
+    """Custodia cifrada de credenciales cloud (Nextcloud / Cloudflare R2 / S3) aislada de GitHub."""
+
+    def __init__(self, data_dir: str | Path, profile: str = "default") -> None:
+        self._dir = Path(data_dir)
+        self._profile = normalize_profile(profile)
+        suffix = "" if self._profile == "default" else f"_{self._profile}"
+        self._path = self._dir / f"cloud_creds{suffix}.dat"
+
+    def save_credentials(self, creds: dict[str, str]) -> dict:
+        import json
+
+        clean = {k: str(v).strip() for k, v in creds.items() if v is not None and str(v).strip()}
+        if not clean:
+            raise UsageError("INVALID_ARGUMENT", "Debes indicar al menos un campo de credencial cloud")
+        self._dir.mkdir(parents=True, exist_ok=True)
+        raw = json.dumps(clean, ensure_ascii=False).encode("utf-8")
+        if os.name == "nt":
+            self._path.write_bytes(_dpapi_protect(raw))
+        else:
+            self._path.write_bytes(raw)
+            os.chmod(self._path, 0o600)
+        return {"configured": True, "profile": self._profile, "fields": sorted(clean.keys())}
+
+    def load_credentials(self) -> dict[str, str] | None:
+        import json
+
+        if not self._path.is_file():
+            return None
+        raw = self._path.read_bytes()
+        try:
+            decoded = _dpapi_unprotect(raw) if os.name == "nt" else raw
+            data = json.loads(decoded.decode("utf-8"))
+            return {str(k): str(v) for k, v in data.items()}
+        except Exception as exc:
+            raise UsageError("CONFIG_ERROR", "No se pudieron leer las credenciales cloud del perfil") from exc

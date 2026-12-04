@@ -53,6 +53,8 @@ def _skill_markdown(launcher: str) -> str:
         "6. Respaldo automático y recuperación ante errores (`gtm backup`):\n"
         f"   - Antes de comandos destructivos en `exec -- ...`, `gtm` guarda instantáneas locales *append-only* (`short` y `long`).\n"
         f"   - Si borras o sustituyes código por error, consulta `{launcher} backup status` / `{launcher} backup list`, inspecciona con `backup diff --snapshot <ID> --path <RUTA>` y recupera el fichero sin pedir ayuda humana con `{launcher} backup restore --snapshot <ID> --path <RUTA>`.\n"
+        "7. Revocación reforzada tras terminar tarea:\n"
+        f"   - Si el usuario activa modo reforzado o terminas una tarea sensible con token F2, ejecuta `{launcher} app revoke` (o usa `exec --revoke-after -- <comando>`).\n"
     )
 
 

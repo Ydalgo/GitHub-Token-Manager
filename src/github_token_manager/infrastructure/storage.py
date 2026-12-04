@@ -14,6 +14,7 @@ from pathlib import Path
 
 from github_token_manager.application.ports import ConfigStore, KeyProvider
 from github_token_manager.errors import UsageError
+from github_token_manager.infrastructure.pem_store import unseal_pem_bytes, unseal_pem_level2
 
 
 class JsonFileConfigStore(ConfigStore):
@@ -53,21 +54,38 @@ class JsonFileConfigStore(ConfigStore):
         oauth_client_id = data.get("oauth_client_id")
         if isinstance(oauth_client_id, str) and oauth_client_id.strip():
             result["oauth_client_id"] = oauth_client_id.strip()
+        if isinstance(data.get("auto_revoke_after_exec"), bool):
+            result["auto_revoke_after_exec"] = data["auto_revoke_after_exec"]
+        if isinstance(data.get("app_slug"), str) and data["app_slug"].strip():
+            result["app_slug"] = data["app_slug"].strip()
+        if isinstance(data.get("pem_security_level"), int):
+            result["pem_security_level"] = data["pem_security_level"]
         return result
 
 
 class FileKeyProvider(KeyProvider):
-    """Carga la clave privada desde un archivo PEM."""
+    """Carga la clave privada desde un archivo PEM clásico, sellado (.pem.dat) o Nivel 2 (.pem.l2)."""
+
+    def __init__(self, unlock_store=None) -> None:
+        self._unlock_store = unlock_store
 
     def load(self, path: str) -> bytes:
-        """Lee el PEM y valida que parezca una clave privada."""
+        """Lee y descifra en memoria el PEM si está sellado."""
+        if path == "BROKER_MANAGED":
+            return b"BROKER_MANAGED"
         key_path = Path(os.path.expanduser(path))
         if not key_path.is_file():
             raise UsageError("CONFIG_ERROR", f"No se encuentra la clave privada en: {key_path}")
+        if key_path.name.endswith(".pem.l2"):
+            passphrase = self._unlock_store.load_passphrase() if self._unlock_store is not None else None
+            if not passphrase:
+                raise UsageError(
+                    "CONFIG_ERROR",
+                    "Clave Nivel 2 bloqueada o jornada caducada. Desbloquea con: gtm app unlock --passphrase ...",
+                )
+            return unseal_pem_level2(key_path, passphrase)
         try:
             data = key_path.read_bytes()
         except OSError as exc:
             raise UsageError("CONFIG_ERROR", f"No se pudo leer la clave privada ({type(exc).__name__})")
-        if b"-----BEGIN" not in data or b"PRIVATE KEY" not in data:
-            raise UsageError("CONFIG_ERROR", "El archivo indicado no contiene una clave privada en formato PEM")
-        return data
+        return unseal_pem_bytes(data)

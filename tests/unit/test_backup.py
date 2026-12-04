@@ -209,7 +209,7 @@ class GitBackupManagerTest(unittest.TestCase):
 
             with self.assertRaises(NetworkError):
                 exec_uc.execute(
-                    ["git", "push", "--force", "origin", "main"],
+                    ["git", "push", "--force", "origin", "feature"],
                     runner=fake_runner,
                     repo_dir=str(repo),
                 )
@@ -265,7 +265,7 @@ class GitBackupManagerTest(unittest.TestCase):
             manifest = build_app_manifest("mi-app", "http://127.0.0.1:9999/callback")
             self.assertEqual(manifest["default_permissions"]["contents"], "write")
             saved = save_manifest_credentials(
-                {"id": 12345, "slug": "mi-app", "pem": "FAKE-PEM"},
+                {"id": 12345, "slug": "mi-app", "pem": "-----BEGIN PRIVATE KEY-----\nFAKE-PEM\n-----END PRIVATE KEY-----"},
                 root / "cfg",
                 profile="demo",
             )

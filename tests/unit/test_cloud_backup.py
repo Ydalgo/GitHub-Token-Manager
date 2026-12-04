@@ -10,8 +10,18 @@ from pathlib import Path
 
 from github_token_manager.application.use_cases import CloudBackupUseCase
 from github_token_manager.errors import UsageError
-from github_token_manager.infrastructure.cloud_crypto import CloudKeyStore, decrypt_file, encrypt_file
-from github_token_manager.infrastructure.cloud_providers import CloudConfigStore, LocalSyncFolderCloudProvider
+from github_token_manager.infrastructure.cloud_crypto import (
+    CloudCredentialStore,
+    CloudKeyStore,
+    decrypt_file,
+    encrypt_file,
+)
+from github_token_manager.infrastructure.cloud_providers import (
+    CloudConfigStore,
+    LocalSyncFolderCloudProvider,
+    NextcloudWebDavCloudProvider,
+    S3CompatibleCloudProvider,
+)
 
 
 def _git(cwd: Path, *args: str) -> None:
@@ -38,7 +48,7 @@ class CloudBackupE2EETest(unittest.TestCase):
             uc = CloudBackupUseCase(
                 key_store=key_store,
                 config_store=cfg_store,
-                provider_factory=lambda prov, tgt: LocalSyncFolderCloudProvider(tgt, label=prov),
+                provider_factory=lambda prov, tgt, _cfg=None: LocalSyncFolderCloudProvider(tgt, label=prov),
                 encrypt_fn=encrypt_file,
                 decrypt_fn=decrypt_file,
             )
@@ -100,6 +110,110 @@ class CloudBackupE2EETest(unittest.TestCase):
             if os.name == "nt":
                 stored = (root / "data" / "cloud_key_audit.dat").read_bytes()
                 self.assertNotIn(b"clave-secreta-super-larga-123456", stored)
+
+    def test_nextcloud_webdav_cloudflare_r2_sigv4_y_credenciales_cifradas(self) -> None:
+        import http.server
+        import threading
+
+        stored_objects: dict[str, bytes] = {}
+        auth_headers: list[str] = []
+
+        class _MockHandler(http.server.BaseHTTPRequestHandler):
+            def log_message(self, format, *args):  # noqa: A002
+                return
+
+            def do_MKCOL(self):  # noqa: N802
+                self.send_response(201)
+                self.end_headers()
+
+            def do_PUT(self):  # noqa: N802
+                length = int(self.headers.get("Content-Length", "0"))
+                stored_objects[self.path] = self.rfile.read(length)
+                auth_headers.append(self.headers.get("Authorization", ""))
+                self.send_response(200)
+                self.end_headers()
+
+            def do_PROPFIND(self):  # noqa: N802
+                items = "".join(
+                    f"<d:response><d:href>{path}</d:href></d:response>"
+                    for path in stored_objects
+                    if path.endswith(".gtmenc")
+                )
+                xml = f'<?xml version="1.0"?><d:multistatus xmlns:d="DAV:">{items}</d:multistatus>'.encode("utf-8")
+                self.send_response(207)
+                self.send_header("Content-Length", str(len(xml)))
+                self.end_headers()
+                self.wfile.write(xml)
+
+            def do_GET(self):  # noqa: N802
+                if "list-type=2" in self.path:
+                    contents = "".join(
+                        f"<Contents><Key>{p.split('/', 2)[-1]}</Key><Size>{len(b)}</Size></Contents>"
+                        for p, b in stored_objects.items()
+                        if p.endswith(".gtmenc")
+                    )
+                    xml = f'<?xml version="1.0"?><ListBucketResult>{contents}</ListBucketResult>'.encode("utf-8")
+                    self.send_response(200)
+                    self.send_header("Content-Length", str(len(xml)))
+                    self.end_headers()
+                    self.wfile.write(xml)
+                    return
+                body = stored_objects.get(self.path.split("?")[0])
+                if body is None:
+                    self.send_response(404)
+                    self.end_headers()
+                    return
+                self.send_response(200)
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+        server = http.server.HTTPServer(("127.0.0.1", 0), _MockHandler)
+        port = server.server_port
+        t = threading.Thread(target=server.serve_forever, daemon=True)
+        t.start()
+        try:
+            with tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                pkg = root / "test.gtmenc"
+                pkg.write_bytes(b"GTMENC1_PAYLOAD_OK")
+
+                # 1. Credenciales cifradas en disco
+                cstore = CloudCredentialStore(root / "data", profile="nube")
+                cstore.save_credentials({"username": "u", "password": "secret-app-password"})
+                if os.name == "nt":
+                    self.assertNotIn(b"secret-app-password", (root / "data" / "cloud_creds_nube.dat").read_bytes())
+
+                # 2. Nextcloud WebDAV
+                nc = NextcloudWebDavCloudProvider(f"http://127.0.0.1:{port}/remote.php/dav/files/u/gtm", "u", "p")
+                up_nc = nc.upload_encrypted_bundle(str(pkg), "repo/s1.gtmenc")
+                self.assertTrue(up_nc["uploaded"])
+                self.assertEqual(len(nc.list_remote_bundles()), 1)
+                dl_nc = nc.download_encrypted_bundle("repo/s1.gtmenc", str(root / "dl_nc.gtmenc"))
+                self.assertEqual(Path(dl_nc["local_path"]).read_bytes(), b"GTMENC1_PAYLOAD_OK")
+
+                # 3. Cloudflare R2 (SigV4)
+                r2 = S3CompatibleCloudProvider(
+                    endpoint_url=f"http://127.0.0.1:{port}",
+                    bucket="mi-bucket-r2",
+                    access_key_id="AKIA_TEST",
+                    secret_access_key="SECRET_TEST",
+                    region="auto",
+                    label="r2",
+                )
+                up_r2 = r2.upload_encrypted_bundle(str(pkg), "repo/s2.gtmenc")
+                self.assertTrue(up_r2["uploaded"])
+                self.assertTrue(any(h.startswith("AWS4-HMAC-SHA256 ") for h in auth_headers))
+                self.assertGreaterEqual(len(r2.list_remote_bundles()), 1)
+                dl_r2 = r2.download_encrypted_bundle("repo/s2.gtmenc", str(root / "dl_r2.gtmenc"))
+                self.assertEqual(Path(dl_r2["local_path"]).read_bytes(), b"GTMENC1_PAYLOAD_OK")
+
+                # 4. Rechaza URL HTTP no local
+                with self.assertRaises(UsageError):
+                    NextcloudWebDavCloudProvider("http://mi-nube-insegura.example.com/dav", "u", "p")
+        finally:
+            server.shutdown()
+            server.server_close()
 
 
 if __name__ == "__main__":

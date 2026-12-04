@@ -41,6 +41,37 @@ def requires_explicit_confirmation(command: list[str]) -> tuple[bool, str | None
     return _is_destructive_gh(command[1:])
 
 
+_ALLOWED_EXEC_BINARIES = frozenset({"git", "gh"})
+_PROTECTED_BRANCHES = frozenset({"main", "master"})
+
+
+def is_allowed_exec_binary(command: list[str]) -> bool:
+    """Lista blanca por defecto para evitar exfiltración de tokens vía prompt injection."""
+    if not command:
+        return False
+    return _binary_stem(command[0]) in _ALLOWED_EXEC_BINARIES
+
+
+def is_protected_branch_force_push(command: list[str]) -> tuple[bool, str | None]:
+    """Bloquea reescritura o borrado remoto sobre ramas protegidas (main, master, release/*)."""
+    if not command or _binary_stem(command[0]) != "git":
+        return False, None
+    args = [a.lower() for a in command[1:]]
+    if "push" not in args:
+        return False, None
+    destructive, _ = _is_destructive_git(command[1:])
+    if not destructive:
+        return False, None
+
+    for item in args:
+        if item.startswith("-"):
+            continue
+        clean = item.lstrip("+:").split(":")[-1].removeprefix("refs/heads/")
+        if clean in _PROTECTED_BRANCHES or clean.startswith("release/"):
+            return True, f"push destructivo sobre rama protegida '{clean}'"
+    return False, None
+
+
 def _binary_stem(cmd_head: str) -> str:
     if "\\" in cmd_head:
         return PureWindowsPath(cmd_head).stem.lower()
