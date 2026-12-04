@@ -1,157 +1,128 @@
 # GitHub Token Manager
 
-**Administrador multiplataforma de GitHub Apps, credenciales y tokens temporales de acceso a repositorios.**
+> **Administrador multiplataforma de GitHub Apps, sesiones seguras y tokens temporales de acceso a repositorios.** Diseñado para funcionar en **Windows y Ubuntu**, con independencia de las herramientas y agentes de programación que utilice cada usuario.
 
-GitHub Token Manager es un proyecto de software libre orientado a facilitar la gestión de credenciales de GitHub Apps y tokens temporales de instalación, permitiendo controlar el acceso a repositorios y sus permisos de forma centralizada y segura.
+[![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](https://www.gnu.org/licenses/gpl-3.0)
+![Estado](https://img.shields.io/badge/estado-F0%2BF1%2BF2%20%2B%20CI%20Multiplataforma-brightgreen)
+![Plataforma](https://img.shields.io/badge/plataforma-Windows%20%7C%20Ubuntu-lightgrey)
+[![Invítame a un café](https://img.shields.io/badge/%E2%98%95%20Inv%C3%ADtame%20a%20un%20caf%C3%A9-PayPal-00457C?logo=paypal&logoColor=white)](https://paypal.me/ydalgo)
 
-El proyecto está diseñado para funcionar en **Windows y Ubuntu**, con independencia de las herramientas y agentes de programación que utilice cada usuario.
+---
 
-> **Estado del proyecto:** fase inicial de planificación y diseño. Las funcionalidades descritas en este documento representan los objetivos del proyecto y no implican que estén implementadas actualmente.
+## Índice
+
+- [1. Objetivo del proyecto](#1-objetivo-del-proyecto)
+- [2. Funcionalidades](#2-funcionalidades)
+- [3. Funcionamiento general](#3-funcionamiento-general)
+- [4. Seguridad](#4-seguridad)
+- [5. Compatibilidad y plataformas](#5-compatibilidad-y-plataformas)
+- [6. Independencia de herramientas y agentes](#6-independencia-de-herramientas-y-agentes)
+- [7. GitHub CLI y aprovisionamiento](#7-github-cli-y-aprovisionamiento)
+- [8. Software libre y licencia](#8-software-libre-y-licencia)
+- [9. Estado del desarrollo](#9-estado-del-desarrollo)
+- [10. Estructura del proyecto](#10-estructura-del-proyecto)
+- [11. Créditos y Agradecimientos](#11-créditos-y-agradecimientos)
+- [12. Invítame a un café](#12-invítame-a-un-café)
 
 ---
 
 ## 1. Objetivo del proyecto
 
-La finalidad de GitHub Token Manager es proporcionar una herramienta que permita gestionar de forma sencilla, controlada y segura el acceso de aplicaciones y herramientas externas a repositorios de GitHub.
+La finalidad de GitHub Token Manager es proporcionar una herramienta sencilla, controlada y segura para gestionar el acceso de aplicaciones, herramientas y agentes externos a repositorios de GitHub.
 
-GitHub permite utilizar GitHub Apps para generar tokens de instalación con permisos y alcance determinados. Sin embargo, gestionar estas aplicaciones, seleccionar repositorios, controlar los permisos y renovar los tokens puede requerir operaciones manuales o implementaciones específicas.
+GitHub permite utilizar GitHub Apps para generar tokens de instalación con permisos y alcance determinados. Sin embargo, gestionar estas aplicaciones, seleccionar repositorios, controlar los permisos, custodiar las sesiones y renovar los tokens requiere operaciones manuales o implementaciones específicas.
 
-Este proyecto pretende centralizar esas operaciones y ofrecer una solución reutilizable, independiente del entorno de desarrollo y de las herramientas que consuman las credenciales.
+Este proyecto centraliza esas operaciones y ofrece una solución reutilizable, independiente del entorno de desarrollo y de las herramientas que consuman las credenciales.
 
-## 2. Funcionalidades previstas
+---
 
-El proyecto contempla desarrollar las siguientes capacidades:
+## 2. Funcionalidades
 
-- **Gestión de GitHub Apps:** utilización de aplicaciones registradas en GitHub para obtener acceso autorizado.
-- **Gestión de claves privadas:** administración segura de las credenciales necesarias para autenticar las aplicaciones.
-- **Generación de tokens temporales:** creación de tokens de instalación mediante los mecanismos oficiales de GitHub.
-- **Selección de repositorios:** posibilidad de determinar a qué repositorios se concede acceso.
-- **Control de permisos:** configuración de los permisos necesarios para cada operación, aplicando el principio de mínimo privilegio.
-- **Gestión de caducidad:** control del tiempo de validez de los tokens y de su renovación.
-- **Gestión de sesiones:** seguimiento de los tokens generados y de su estado dentro del propio gestor.
-- **Integración externa:** posibilidad de proporcionar credenciales a otras herramientas y agentes de programación mediante mecanismos de integración definidos.
-- **Instalación de herramientas auxiliares:** descarga e instalación verificadas y opcionales de los componentes necesarios, incluida GitHub CLI.
-- **Entorno multiplataforma:** preparación y ejecución en Windows y Ubuntu.
+- **Lanzador único y menú interactivo:** acceso directo mediante [lanzador.cmd](lanzador.cmd) en Windows y [lanzador.sh](herramientas/ubuntu/lanzador.sh) en Ubuntu (`menu` interactivo 0–10 o ejecución directa de subcomandos CLI con salida JSON `gtm/v1`).
+- **Sesión OAuth con dispositivo (`start` / `login` / `whoami` / `logout`):** flujo oficial con apertura automática del navegador y persistencia cifrada en Windows (DPAPI) o protegida (`0600`) en POSIX.
+- **Gestión de GitHub Apps (`app verify`, `app installations`):** autenticación mediante JWT RS256 y consulta de instalaciones accesibles.
+- **Tokens temporales de instalación (`app token`, `app revoke`):** creación de tokens de 1 hora acotados a repositorios y permisos concretos, caché cifrada con renovación automática (margen de 5 minutos) y revocación explícita.
+- **Perfiles multi-proyecto (`--profile` / `GTM_PROFILE`):** aislamiento de configuración, sesión y caché entre distintos proyectos o cuentas.
+- **Integración segura con Git y agentes (`exec`, `git-credential`):** inyección de credenciales en memoria al subproceso (`GITHUB_TOKEN`, `GH_TOKEN` y `GIT_CONFIG_COUNT` solo para `git`) sin escribir secretos en `.git/config` ni en el repositorio.
+- **Verificación de herramientas e integridad (`tools status`, `tools verify`, `tools install`):** detección de `git`, `gh` y `python`, descarga verificada por SHA-256 y protección contra ZipSlip/TarSlip.
 
-Las funcionalidades definitivas, sus interfaces y sus mecanismos de integración se concretarán durante el desarrollo.
+---
 
-## 3. Funcionamiento general previsto
+## 3. Funcionamiento general
 
-El funcionamiento se organizará alrededor de GitHub Apps y sus tokens de instalación.
+1. **Inicio rápido:** al ejecutar `lanzador.cmd` (o `lanzador.sh`) sin argumentos se abre el menú interactivo; con argumentos actúa como CLI JSON (`gtm/v1`).
+2. **Sesión de usuario o GitHub App:**
+   - Con `start` / `login` se autoriza el dispositivo en GitHub y el token queda cifrado en `%LOCALAPPDATA%\github-token-manager\` (Windows) o `~/.local/share/github-token-manager/` (Ubuntu).
+   - Con `app token --installation-id <ID> [--repo ...] [--perm ...] [--save-session]` se obtiene un token temporal acotado y reutilizable mientras siga vigente.
+3. **Uso por herramientas externas:** `gtm exec -- <comando>` descifra el token en memoria y lo inyecta en el entorno del subproceso (por ejemplo `git push` o `gh`), sin exponerlo en consola ni en disco.
 
-De forma simplificada:
-
-1. El usuario configura una GitHub App y proporciona las credenciales necesarias.
-2. El gestor autentica la aplicación ante GitHub.
-3. El usuario selecciona la instalación y los repositorios a los que desea conceder acceso.
-4. El gestor solicita a GitHub un token de instalación con los permisos correspondientes.
-5. El token se utiliza para las operaciones autorizadas.
-6. El gestor controla su caducidad y permite gestionar su renovación.
-
-Los tokens de instalación de GitHub tienen una duración limitada, habitualmente de una hora. El gestor deberá contemplar esta circunstancia en su arquitectura.
-
-**Importante:** mantener un token activo en GitHub Token Manager no impide que GitHub emita otros tokens de instalación. El control de sesiones y tokens descrito en este proyecto se refiere a los que gestiona la propia herramienta.
-
-Cuando un token se entregue directamente a una herramienta externa, esta no podrá renovarlo por sí misma. Para disponer de renovación centralizada será necesario que las solicitudes de credenciales vuelvan a pasar por el gestor mediante un mecanismo de comunicación seguro.
+---
 
 ## 4. Seguridad
 
-La seguridad será uno de los principios fundamentales del proyecto.
+- Almacenamiento cifrado con **Windows DPAPI** (`CryptProtectData` / `CryptUnprotectData`) y archivos con permisos `0600` en POSIX, siempre fuera del repositorio.
+- Ningún secreto (tokens, JWT ni claves `.pem`) se imprime en `stdout`, `stderr`, payloads JSON ni mensajes de error.
+- Principio de mínimo privilegio en tokens de instalación por repositorio y permiso.
+- Inyección de `GIT_CONFIG_*` restringida exclusivamente a invocaciones de `git`.
+- Verificación criptográfica **SHA-256** obligatoria y protección contra path traversal (ZipSlip / TarSlip) en `tools install`.
+- Ausencia total de telemetría propia.
 
-Se tendrán en cuenta los siguientes criterios:
-
-- Utilización de los mecanismos oficiales de autenticación de GitHub.
-- Protección de las claves privadas de las GitHub Apps.
-- Aplicación del principio de mínimo privilegio.
-- Limitación del acceso a los repositorios seleccionados.
-- Gestión controlada de la caducidad de los tokens.
-- Evitar la exposición innecesaria de credenciales.
-- Separación entre credenciales de GitHub Apps y autenticación personal de GitHub CLI.
-- Validación de dependencias y componentes externos.
-- Instalación aislada y con privilegios mínimos.
-- Ausencia de telemetría propia y recopilación innecesaria de información.
-
-El programa necesitará conexión con GitHub para realizar las operaciones correspondientes. La ausencia de telemetría no significa que el funcionamiento sea completamente desconectado.
-
-La arquitectura de seguridad y el tratamiento detallado de credenciales se documentarán antes de implementar los componentes correspondientes.
+---
 
 ## 5. Compatibilidad y plataformas
 
-Las plataformas objetivo iniciales son:
-
-| Plataforma | Objetivo |
+| Plataforma | Estado |
 |---|---|
-| Windows | Compatibilidad nativa |
-| Ubuntu | Compatibilidad nativa |
+| **Windows** | Compatible (`lanzador.cmd`, DPAPI nativo y CI en `windows-latest`) |
+| **Ubuntu** | Compatible (`herramientas/ubuntu/lanzador.sh`, permisos `0600` y CI en `ubuntu-latest`) |
 
-El proyecto pretende minimizar las dependencias de las instalaciones globales del sistema y mantener un entorno de ejecución controlado.
+Los lanzadores priorizan automáticamente un runtime embebido en `runtime/python/` si está presente y utilizan el Python del sistema como respaldo. El contrato estable `gtm/v1` está cubierto por pruebas de conformidad de caja negra para facilitar una futura migración a Rust ([ADR-0002](docs/DECISIONES/ADR-0002-lenguaje-runtime-portabilidad.md)).
 
-El programa se distribuirá con un runtime de Python embebido y no dependerá de instalaciones globales del sistema. La estrategia definitiva de empaquetado, las dependencias y las arquitecturas compatibles se concretarán mediante decisiones técnicas posteriores, según lo establecido en el ADR-0002.
+---
 
 ## 6. Independencia de herramientas y agentes
 
-GitHub Token Manager no estará ligado a un agente de programación concreto.
+GitHub Token Manager no está ligado a un agente de programación concreto. Puede integrarse con cualquier herramienta capaz de trabajar con repositorios GitHub o variables de entorno estándar (`GITHUB_TOKEN` / `GH_TOKEN`), entre ellas:
 
-Se pretende que pueda utilizarse con distintas herramientas, entornos y agentes capaces de trabajar con repositorios GitHub.
-
-Entre las herramientas que podrán evaluarse para su integración se encuentran:
-
+- Antigravity.
 - GitHub Copilot.
 - Claude Code.
 - Cursor.
-- Antigravity.
-- Otras herramientas compatibles con los mecanismos de integración que se implementen.
+- OpenCode / DeepSeek Harness (DSH) y flujos CI/CD o scripts locales.
 
-La compatibilidad dependerá de las interfaces y capacidades que ofrezca cada herramienta. No se presupone que todas permitan los mismos mecanismos de autenticación o renovación.
+---
 
-El objetivo es que GitHub Token Manager gestione las credenciales y que cada herramienta externa pueda consumirlas mediante una interfaz apropiada.
+## 7. GitHub CLI y aprovisionamiento
 
-## 7. GitHub CLI
+GitHub CLI (`gh`) es opcional: el núcleo opera directamente contra la API oficial de GitHub sin exigir `gh` instalado. Desde `gtm tools status`, `gtm tools verify` y `gtm tools install` se puede comprobar su disponibilidad e instalar artefactos verificados por SHA-256 en `binarios/` o `runtime/python/`.
 
-GitHub CLI (`gh`) se contempla como una dependencia opcional.
-
-El núcleo del proyecto deberá poder gestionar directamente las operaciones necesarias de GitHub Apps mediante la API oficial, sin exigir que GitHub CLI esté instalado.
-
-Cuando una funcionalidad pueda beneficiarse de `gh`, se podrá detectar su disponibilidad y ofrecer su utilización o instalación.
-
-La autenticación personal de GitHub CLI será independiente de la autenticación de GitHub Apps.
+---
 
 ## 8. Software libre y licencia
 
-GitHub Token Manager se distribuye bajo los términos de la licencia **GNU General Public License v3.0 (GPL-3.0)**.
+GitHub Token Manager se distribuye bajo los términos de la licencia **GNU General Public License v3.0 (GPL-3.0)**. Es una licencia *copyleft*: cualquier derivado distribuido debe mantener la misma licencia y publicar su código fuente.
 
-Esto permite estudiar, utilizar, modificar y redistribuir el software de acuerdo con las condiciones establecidas en dicha licencia.
+Consulta el archivo [LICENSE](LICENSE) para conocer los términos completos.
 
-Consulta el archivo [LICENSE](LICENSE) para conocer sus términos completos.
+---
 
 ## 9. Estado del desarrollo
 
-El proyecto se encuentra en su fase inicial.
-
 | Área | Estado |
 |---|---|
-| Creación del repositorio | Inicializada |
-| Estructura del proyecto | En preparación |
-| Documentación inicial | En elaboración |
-| Decisiones arquitectónicas | ADR-0001 y ADR-0003 propuestos; ADR-0002 aprobado |
-| Arquitectura modular | Propuesta: monolito modular con puertos y adaptadores (ADR-0003) |
-| Lenguaje | Decidido: Python, con migración posterior a Rust (ADR-0002) |
-| Runtime de ejecución | CPython embebido, sin instalación global (ADR-0002) |
-| GitHub CLI | Opcional; descarga e instalación verificadas (ADR-0002) |
-| Portabilidad a Rust | Objetivo declarado; reglas definidas (ADR-0002) |
-| Implementación del núcleo | Iniciada: esqueleto F0 con comando `platform` |
-| Gestión de GitHub Apps | Pendiente |
-| Gestión de tokens | Pendiente |
-| Seguridad y almacenamiento | Pendiente |
-| Integración con agentes | Pendiente |
-| Pruebas automatizadas | Iniciadas: 7 unitarias en verde |
-| Distribución multiplataforma | Pendiente |
+| Estructura del proyecto y capas (F0, ADR-0003) | Implementado |
+| Autenticación de GitHub App y firma JWT RS256 (F1, ADR-0004) | Implementado |
+| Sesión OAuth device flow con navegador (ADR-0005) | Implementado |
+| Almacenamiento seguro DPAPI / `0600` y perfiles (ADR-0006) | Implementado |
+| Ciclo completo de tokens temporales (F2: crear, cachear, renovar, revocar) | Implementado |
+| Conector `exec`, `git-credential` y menú interactivo | Implementado |
+| Verificación SHA-256 y aprovisionamiento seguro (`tools`) | Implementado |
+| CI multiplataforma (`ubuntu-latest` y `windows-latest`) | Configurado (`.github/workflows/ci.yml`) |
+| Pruebas automatizadas | **75 en verde** (63 unitarias, 8 integración, 4 conformidad) |
 
-Los estados se actualizarán conforme avance el desarrollo.
+---
 
 ## 10. Estructura del proyecto
-
-La organización del repositorio seguirá una estructura modular que separa el código fuente, las pruebas, las herramientas auxiliares, los recursos y la documentación.
 
 ```text
 github-token-manager/
@@ -160,15 +131,19 @@ github-token-manager/
 ├── CHANGELOG.md
 ├── CONTRIBUTING.md
 ├── AGENTS.md
+├── pyproject.toml
+├── lanzador.cmd
 ├── .gitignore
 ├── src/
 │   └── github_token_manager/
 ├── tests/
-│   ├── unit/
-│   └── integration/
+│   ├── conformity/
+│   ├── integration/
+│   └── unit/
 ├── herramientas/
 │   ├── windows/
 │   └── ubuntu/
+│       └── lanzador.sh
 ├── recursos/
 │   ├── plantillas/
 │   └── ejemplos/
@@ -188,16 +163,31 @@ github-token-manager/
 ├── compilaciones/
 └── .github/
     ├── workflows/
+    │   └── ci.yml
     ├── ISSUE_TEMPLATE/
     └── PULL_REQUEST_TEMPLATE.md
 ```
 
 Los directorios `runtime/`, `binarios/`, `datos/` y `compilaciones/` son locales y están excluidos del control de versiones mediante `.gitignore`.
 
-## 11. Créditos
+---
 
-Este proyecto ha contado con asistencia de ChatGPT (OpenAI) durante el diseño arquitectónico, la planificación técnica y la elaboración de documentación.
+## 11. Créditos y Agradecimientos
 
-También ha contado con asistencia de DeepSeek durante la auditoría, el saneamiento y el completado de la documentación.
+Este proyecto se construye y evoluciona mediante desarrollo asistido en colaboración con modelos de Inteligencia Artificial que han aportado en distintas etapas:
 
-Las decisiones de diseño, implementación, revisión y mantenimiento corresponden a los responsables del proyecto.
+- **ChatGPT (OpenAI):** Por su asistencia durante el diseño arquitectónico inicial, la planificación técnica y la elaboración de la documentación base.
+- **DeepSeek:** Por su colaboración durante la auditoría, el saneamiento y el completado documental.
+- **GLM (Z.ai) en DeepSeek Harness (DSH):** Por su aportación en la ejecución y validación dentro de DeepSeek Harness.
+- **Gemini (Antigravity):** Por el desarrollo técnico, la depuración de extremo a extremo, la implementación de almacenamiento seguro DPAPI, los tokens temporales F2, los perfiles multi-proyecto, la suite de conformidad y la automatización del flujo completo con GitHub.
+
+Las decisiones de diseño, revisión, publicación y mantenimiento corresponden a los responsables del proyecto.
+
+---
+
+## 12. Invítame a un café
+
+GitHub Token Manager es software libre (**GPL-3.0**) y sin telemetría. Si el proyecto te resulta útil y quieres apoyar de forma voluntaria su desarrollo y mantenimiento, puedes invitarme a un café:
+
+[![Invítame a un café](https://img.shields.io/badge/%E2%98%95%20Inv%C3%ADtame%20a%20un%20caf%C3%A9-PayPal-00457C?logo=paypal&logoColor=white)](https://paypal.me/ydalgo)
+[![Volver arriba](https://img.shields.io/badge/%E2%AC%86%EF%B8%8F%20Volver%20arriba-Inicio-555555)](#github-token-manager)
