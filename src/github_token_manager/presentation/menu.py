@@ -33,6 +33,7 @@ def run_menu(
         output_fn("8. Informacion de plataforma (platform)")
         output_fn("9. Token temporal de instalacion (F2)")
         output_fn("10. Estado de herramientas y runtime (tools)")
+        output_fn("11. Instalar conector en agentes IA (Antigravity, Claude, Codex, Cursor, OpenCode, DSH)")
         output_fn("0. Salir")
 
         try:
@@ -92,8 +93,10 @@ def run_menu(
                     output_fn("El ID de instalacion debe ser numerico.")
             elif choice == "10":
                 _print_result(output_fn, deps["tools_status_use_case"].execute())
+            elif choice == "11":
+                _handle_agent_integration(deps, input_fn, output_fn)
             else:
-                output_fn("Opcion no valida. Elige un numero del 0 al 10.")
+                output_fn("Opcion no valida. Elige un numero del 0 al 11.")
         except AppError as exc:
             output_fn(f"Error ({exc.code}): {exc.message}")
 
@@ -140,3 +143,31 @@ def _handle_git_push(
         output_fn("Subida a GitHub completada correctamente.")
     else:
         output_fn(f"git push termino con codigo {rc}.")
+
+
+def _handle_agent_integration(
+    deps: dict,
+    input_fn: Callable[[str], str],
+    output_fn: Callable[[str], None],
+) -> None:
+    uc = deps["agent_integration_use_case"]
+    status = uc.status()
+    agents = status["data"]["agents"]
+    output_fn("\nAgentes compatibles:")
+    for idx, item in enumerate(agents, start=1):
+        estado = "instalado" if item["installed"] else ("detectado" if item["detected"] else "no detectado")
+        output_fn(f"  {idx}. {item['agent']} [{estado}] -> {item['install_dir']}")
+    output_fn("  A. Instalar en todos los detectados")
+    output_fn("  D. Desinstalar de todos")
+    sel = input_fn("Elige numero, A o D (Enter para cancelar): ").strip()
+    if not sel:
+        return
+    if sel.upper() == "A":
+        _print_result(output_fn, uc.install("all"))
+    elif sel.upper() == "D":
+        _print_result(output_fn, uc.uninstall("all"))
+    elif sel.isdigit() and 1 <= int(sel) <= len(agents):
+        target = agents[int(sel) - 1]["agent"]
+        _print_result(output_fn, uc.install(target))
+    else:
+        output_fn("Seleccion no valida.")

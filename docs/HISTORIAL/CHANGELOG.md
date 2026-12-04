@@ -2,6 +2,14 @@
 
 Registro cronológico inverso de los cambios relevantes del proyecto. El resumen de cambios se mantiene en el [CHANGELOG.md](../../CHANGELOG.md) de la raíz.
 
+## 2026-12-04 — Integrador multi-agente (`gtm integrate` y opción 11 del menú)
+
+| Área | Cambio | Estado |
+|---|---|---|
+| Integrador | `infrastructure/agent_integrator.py`, `AgentIntegrationUseCase`, `gtm integrate {status,install,uninstall}` y opción 11 en `menu.py` | Implementado |
+| Agentes | Soporte para Antigravity, Claude Code, Codex, Cursor, OpenCode y DeepSeek Harness (Windows y Ubuntu) | Implementado |
+| Pruebas | `tests/unit/test_agent_integrator.py`: 3 nuevas pruebas; suite en 80 | En verde |
+
 ## 2026-12-04 — Asociación automática carpeta a perfil (`bind` / `unbind` / `bindings`)
 
 | Área | Cambio | Estado |

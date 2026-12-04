@@ -1,6 +1,6 @@
 # Estrategia de pruebas
 
-> **Estado:** suite en verde con 77 pruebas (65 unitarias, 8 de integración y 4 de conformidad). Verificada en Windows local y en GitHub Actions (`ubuntu-latest` y `windows-latest`).
+> **Estado:** suite en verde con 80 pruebas (68 unitarias, 8 de integración y 4 de conformidad). Verificada en Windows local y en GitHub Actions (`ubuntu-latest` y `windows-latest`).
 
 ## 1. Objetivos
 
@@ -14,7 +14,7 @@
 
 | Tipo | Ámbito | Estado |
 |---|---|---|
-| Unitaria | Modelos de dominio, casos de uso, CLI, firma JWT, configuración, doctor, whoami, init, device flow, `SessionStore`, `git-credential`, `exec`, `start`, `menu`, F2 completo, perfiles, `bind`, herramientas SHA-256, empaquetador y seguridad | 65 en verde |
+| Unitaria | Modelos de dominio, casos de uso, CLI, firma JWT, configuración, doctor, whoami, init, device flow, `SessionStore`, `git-credential`, `exec`, `start`, `menu`, F2 completo, perfiles, `bind`, integrador de agentes, herramientas SHA-256, empaquetador y seguridad | 68 en verde |
 | Integración | Clientes de la API de GitHub y OAuth device flow contra servidor local simulado | 8 en verde |
 | Seguridad | Ausencia de secretos en registros y mensajes | Parcial: cubierta en payloads y errores de las pruebas existentes |
 | Compatibilidad | Ejecución en Windows y Ubuntu | Verificada en Windows local y en GitHub Actions (`ubuntu-latest` + `windows-latest`) |

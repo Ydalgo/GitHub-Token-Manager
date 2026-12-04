@@ -635,3 +635,36 @@ class ProvisionToolUseCase:
             filename=filename,
         )
         return {"schema": "gtm/v1", "ok": True, "data": result}
+
+
+class AgentIntegrationUseCase:
+    """Detecta e instala el conector en agentes de IA compatibles."""
+
+    def __init__(self, detector, installer, uninstaller, project_root: Path) -> None:
+        self._detector = detector
+        self._installer = installer
+        self._uninstaller = uninstaller
+        self._root = project_root
+
+    def status(self) -> dict:
+        return {"schema": "gtm/v1", "ok": True, "data": {"agents": self._detector()}}
+
+    def install(self, target: str, custom_dir: str | None = None) -> dict:
+        if target == "all":
+            if custom_dir:
+                raise UsageError("INVALID_ARGUMENT", "No se puede combinar 'all' con --dir")
+            detected = [a["agent"] for a in self._detector() if a["detected"]]
+            results = [self._installer(agent, self._root) for agent in detected]
+            return {"schema": "gtm/v1", "ok": True, "data": {"installed": results, "total": len(results)}}
+        res = self._installer(target, self._root, custom_dir=custom_dir)
+        return {"schema": "gtm/v1", "ok": True, "data": res}
+
+    def uninstall(self, target: str, custom_dir: str | None = None) -> dict:
+        if target == "all":
+            if custom_dir:
+                raise UsageError("INVALID_ARGUMENT", "No se puede combinar 'all' con --dir")
+            all_agents = [a["agent"] for a in self._detector()]
+            results = [self._uninstaller(agent) for agent in all_agents]
+            return {"schema": "gtm/v1", "ok": True, "data": {"uninstalled": results}}
+        res = self._uninstaller(target, custom_dir=custom_dir)
+        return {"schema": "gtm/v1", "ok": True, "data": res}

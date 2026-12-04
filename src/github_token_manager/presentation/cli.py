@@ -148,6 +148,22 @@ def build_parser() -> argparse.ArgumentParser:
     p_bindings = sub.add_parser("bindings", help="Lista las asociaciones carpeta -> perfil")
     p_bindings.set_defaults(func=_run_bindings)
 
+    p_int = sub.add_parser("integrate", help="Detecta e instala el plugin/skill en agentes de IA")
+    int_sub = p_int.add_subparsers(dest="integrate_command", required=True)
+
+    p_int_status = int_sub.add_parser("status", help="Muestra agentes detectados y estado del conector")
+    p_int_status.set_defaults(func=_run_integrate_status)
+
+    p_int_install = int_sub.add_parser("install", help="Instala el conector en un agente o en todos los detectados")
+    p_int_install.add_argument("target", help="Agente (antigravity, claude-code, codex, cursor, opencode, deepseek-harness, all)")
+    p_int_install.add_argument("--dir", help="Ruta destino alternativa")
+    p_int_install.set_defaults(func=_run_integrate_install)
+
+    p_int_uninstall = int_sub.add_parser("uninstall", help="Desinstala el conector de un agente o de todos")
+    p_int_uninstall.add_argument("target", help="Agente o 'all'")
+    p_int_uninstall.add_argument("--dir", help="Ruta destino alternativa")
+    p_int_uninstall.set_defaults(func=_run_integrate_uninstall)
+
     return parser
 
 
@@ -260,6 +276,19 @@ def _run_unbind(args: argparse.Namespace, deps: dict) -> int:
 def _run_bindings(args: argparse.Namespace, deps: dict) -> int:
     del args
     return _emit_json({"schema": "gtm/v1", "ok": True, "data": {"bindings": deps["binding_store"].list_bindings()}})
+
+
+def _run_integrate_status(args: argparse.Namespace, deps: dict) -> int:
+    del args
+    return _emit_json(deps["agent_integration_use_case"].status())
+
+
+def _run_integrate_install(args: argparse.Namespace, deps: dict) -> int:
+    return _emit_json(deps["agent_integration_use_case"].install(args.target, custom_dir=getattr(args, "dir", None)))
+
+
+def _run_integrate_uninstall(args: argparse.Namespace, deps: dict) -> int:
+    return _emit_json(deps["agent_integration_use_case"].uninstall(args.target, custom_dir=getattr(args, "dir", None)))
 
 
 def _run_platform(args: argparse.Namespace, deps: dict) -> int:

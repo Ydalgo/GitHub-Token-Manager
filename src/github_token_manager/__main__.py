@@ -13,6 +13,7 @@ import webbrowser
 from pathlib import Path
 
 from github_token_manager.application.use_cases import (
+    AgentIntegrationUseCase,
     AppVerifyUseCase,
     CreateInstallationTokenUseCase,
     DoctorUseCase,
@@ -27,6 +28,11 @@ from github_token_manager.application.use_cases import (
     ToolsStatusUseCase,
     VerifyIntegrityUseCase,
     WhoAmIUseCase,
+)
+from github_token_manager.infrastructure.agent_integrator import (
+    detect_agent_targets,
+    install_agent_integration,
+    uninstall_agent_integration,
 )
 from github_token_manager.infrastructure.oauth import GitHubOAuthDeviceFlow
 from github_token_manager.infrastructure.clock import SystemClock
@@ -153,6 +159,12 @@ def main(argv: list[str] | None = None) -> int:
         "verify_integrity_use_case": VerifyIntegrityUseCase(verify_sha256),
         "provision_tool_use_case": ProvisionToolUseCase(
             download_and_install,
+            Path(__file__).resolve().parents[2],
+        ),
+        "agent_integration_use_case": AgentIntegrationUseCase(
+            detect_agent_targets,
+            install_agent_integration,
+            uninstall_agent_integration,
             Path(__file__).resolve().parents[2],
         ),
         "config_dir": info.config_dir,
