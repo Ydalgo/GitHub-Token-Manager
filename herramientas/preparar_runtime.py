@@ -31,18 +31,13 @@ def main(argv: list[str] | None = None) -> int:
         filename=args.filename,
     )
     # Python embeddable en Windows usa `python*._pth` e ignora PYTHONPATH si no se incluye `../../src`.
+    # Mantenemos `#import site` desactivado para aislar el runtime embebido del sistema (ADR-0002).
     installed_dir = Path(result["installed_to"])
     for pth_file in installed_dir.glob("python*._pth"):
         lines = [ln.rstrip("\r\n") for ln in pth_file.read_text(encoding="utf-8").splitlines()]
-        new_lines: list[str] = []
-        for ln in lines:
-            if ln.strip() == "#import site":
-                new_lines.append("import site")
-            else:
-                new_lines.append(ln)
-        if "../../src" not in new_lines and "..\\..\\src" not in new_lines:
-            new_lines.insert(0, "../../src")
-        pth_file.write_text("\n".join(new_lines) + "\n", encoding="utf-8")
+        if "../../src" not in lines and "..\\..\\src" not in lines:
+            lines.insert(0, "../../src")
+        pth_file.write_text("\n".join(lines) + "\n", encoding="utf-8")
     print(f"Runtime instalado en: {result['installed_to']} (SHA-256: {result['sha256']})")
     return 0
 
