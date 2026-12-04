@@ -22,7 +22,7 @@ flowchart LR
     R0["R0: Esqueleto y gtm/v1 (Completada)"] --> R1["R1: DPAPI, Perfiles y Exec (Completada)"]
     R1 --> R2["R2: RS256, TLS nativo y GitHub API (Completada)"]
     R2 --> R3["R3: Respaldo local y Nube E2EE (Completada)"]
-    R3 --> R4["R4: Broker, Menu, Firma y Merge a main"]
+    R3 --> R4["R4: Broker, Menu, Firma y Merge a main (Completada)"]
 ```
 
 ### Fase R0 — Esqueleto nativo y contrato `gtm/v1` *(Completada — commit `8e75e19`)*
@@ -47,7 +47,7 @@ flowchart LR
 - **Respaldo local (`ADR-0007`):** `short.git` (7d) y `long.git` (45d) mediante `git bundle`, barrera previa en `exec`, cuota de disco (`shutil::disk_usage` equivalente), `install-hooks` y recuperación total/parcial (`status`, `stats`, `list`, `inspect`, `diff`, `restore`).
 - **Nube cifrada (`ADR-0008` + `ADR-0010`):** `AES-256-GCM` + `PBKDF2-HMAC-SHA256`, carpeta sincronizada, **Nextcloud WebDAV**, **Cloudflare R2** y **AWS S3 (SigV4)**, y subida automática `auto_cloud`.
 
-### Fase R4 — Paridad total, compilación cruzada, firma digital y fusión a `main`
+### Fase R4 — Paridad total, compilación cruzada, firma digital y fusión a `main` *(Completada)*
 - **Servicios avanzados:** `gtm-broker` Nivel 3, `integrate` multi-agente, `git` local y `menu` interactivo en terminal.
 - **CI y compilación de releases:**
   - Compilación estática para Linux (`x86_64-unknown-linux-musl`) y Windows (`x86_64-pc-windows-msvc`).

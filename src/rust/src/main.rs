@@ -2,9 +2,12 @@
 
 mod audit;
 mod backup;
+mod broker;
 mod cloud;
 mod crypto;
+mod git_local;
 mod github;
+mod integrate;
 mod policy;
 mod session;
 mod sha256;
@@ -966,6 +969,10 @@ fn run(raw_args: &[String]) -> i32 {
         "exec" => cmd_exec(&store, &audit_log, &backup_mgr, &cloud_mgr, &rest[1..]),
         "audit" => cmd_audit(&audit_log, &rest[1..]),
         "backup" => cmd_backup(&backup_mgr, &cloud_mgr, &rest[1..]),
+        "broker" => cmd_broker(&data_path, &profile, &rest[1..]),
+        "integrate" => cmd_integrate(&rest[1..]),
+        "git" => cmd_git_local(&rest[1..]),
+        "menu" => cmd_menu(&cfg_path, &data_path, &profile, &unlock_store, &store, &backup_mgr, &cloud_mgr, &audit_log),
         other => emit_error("INVALID_ARGUMENT", &format!("Subcomando desconocido: {}", other), 1),
     }
 }
@@ -1141,6 +1148,163 @@ fn cmd_backup_cloud(cloud_mgr: &CloudBackupManager, args: &[String]) -> i32 {
     }
 }
 
+fn cmd_broker(data_dir: &Path, profile: &str, args: &[String]) -> i32 {
+    match args.first().map(String::as_str) {
+        Some("status") => emit_ok_value(broker::broker_status(data_dir, profile)),
+        Some("start") => {
+            let rest = &args[1..];
+            let Some(pem) = opt_flag(rest, "--pem-path") else {
+                return emit_error("INVALID_ARGUMENT", "Indica --pem-path <ruta>", 1);
+            };
+            let port = opt_flag(rest, "--port")
+                .and_then(|v| v.parse::<u16>().ok())
+                .unwrap_or(0);
+            match broker::broker_start_foreground(data_dir, profile, Path::new(&pem), port) {
+                Ok(()) => 0,
+                Err((c, m)) => emit_error(&c, &m, 1),
+            }
+        }
+        _ => emit_error("INVALID_ARGUMENT", "Subcomando 'broker' invalido (usa start o status)", 1),
+    }
+}
+
+fn cmd_integrate(args: &[String]) -> i32 {
+    match args.first().map(String::as_str) {
+        Some("status") => emit_ok_value(json!({ "agents": integrate::detect_agent_targets(None) })),
+        Some("install") => {
+            let rest = &args[1..];
+            let custom_dir = opt_flag(rest, "--dir");
+            if let Some(agent) = opt_flag(rest, "--agent") {
+                match integrate::install_agent_integration(&agent, None, custom_dir.as_deref(), None) {
+                    Ok(v) => emit_ok_value(v),
+                    Err((c, m)) => emit_error(&c, &m, 1),
+                }
+            } else {
+                let detected = integrate::detect_agent_targets(None);
+                let mut results = Vec::new();
+                for item in detected {
+                    if item.get("detected").and_then(|v| v.as_bool()) == Some(true) {
+                        if let Some(name) = item.get("agent").and_then(|v| v.as_str()) {
+                            if let Ok(res) = integrate::install_agent_integration(name, None, None, None) {
+                                results.push(res);
+                            }
+                        }
+                    }
+                }
+                emit_ok_value(json!({ "installed": results, "count": results.len() }))
+            }
+        }
+        Some("uninstall") => {
+            let rest = &args[1..];
+            let custom_dir = opt_flag(rest, "--dir");
+            if let Some(agent) = opt_flag(rest, "--agent") {
+                match integrate::uninstall_agent_integration(&agent, None, custom_dir.as_deref()) {
+                    Ok(v) => emit_ok_value(v),
+                    Err((c, m)) => emit_error(&c, &m, 1),
+                }
+            } else {
+                let mut results = Vec::new();
+                for name in integrate::SUPPORTED_AGENTS {
+                    if let Ok(res) = integrate::uninstall_agent_integration(name, None, None) {
+                        results.push(res);
+                    }
+                }
+                emit_ok_value(json!({ "uninstalled": results, "count": results.len() }))
+            }
+        }
+        _ => emit_error("INVALID_ARGUMENT", "Subcomando 'integrate' invalido (usa status|install|uninstall)", 1),
+    }
+}
+
+fn cmd_git_local(args: &[String]) -> i32 {
+    match args.first().map(String::as_str) {
+        Some("status") => emit_ok_value(git_local::check_git_installation()),
+        Some("configure") => {
+            let rest = &args[1..];
+            let Some(name) = opt_flag(rest, "--name") else {
+                return emit_error("INVALID_ARGUMENT", "Indica --name <nombre>", 1);
+            };
+            let Some(email) = opt_flag(rest, "--email") else {
+                return emit_error("INVALID_ARGUMENT", "Indica --email <correo>", 1);
+            };
+            let scope = opt_flag(rest, "--scope").unwrap_or_else(|| "local".to_string());
+            let signoff = opt_flag(rest, "--signoff").map(|v| v == "on");
+            match git_local::configure_git_identity(&name, &email, &scope, opt_flag(rest, "--repo-dir").as_deref(), signoff) {
+                Ok(v) => emit_ok_value(v),
+                Err((c, m)) => emit_error(&c, &m, 1),
+            }
+        }
+        Some("contrib-check") => {
+            let rest = &args[1..];
+            emit_ok_value(git_local::check_contribution_policy(opt_flag(rest, "--repo-dir").as_deref()))
+        }
+        _ => emit_error("INVALID_ARGUMENT", "Subcomando 'git' invalido (usa status|configure|contrib-check)", 1),
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn cmd_menu(
+    cfg_path: &Path,
+    data_path: &Path,
+    profile: &str,
+    unlock_store: &PemUnlockSessionStore,
+    store: &SessionStore,
+    backup_mgr: &GitBackupManager,
+    cloud_mgr: &CloudBackupManager,
+    audit_log: &HashChainedAuditLog,
+) -> i32 {
+    use std::io::Write;
+    let stdin = io::stdin();
+    let mut stdout = io::stdout();
+    loop {
+        println!("\n=== GitHub Token Manager (Rust nativo) [perfil: {}] ===", profile);
+        println!("1) Estado de plataforma y herramientas");
+        println!("2) Doctor (configuracion y red GitHub)");
+        println!("3) GitHub App: listar instalaciones");
+        println!("4) Respaldo local: estado y estadisticas");
+        println!("5) Respaldo local: crear instantanea ahora");
+        println!("6) Nube E2EE: listar paquetes remotos");
+        println!("7) Integraciones IA: detectar agentes");
+        println!("8) Verificar cadena de auditoria");
+        println!("0) Salir");
+        print!("Elige una opcion: ");
+        let _ = stdout.flush();
+        let mut line = String::new();
+        if stdin.lock().read_line(&mut line).unwrap_or(0) == 0 {
+            break;
+        }
+        match line.trim() {
+            "1" => {
+                let _ = cmd_platform(cfg_path, data_path, profile);
+            }
+            "2" => {
+                let _ = cmd_doctor(cfg_path, profile, unlock_store, &["--network".to_string()]);
+            }
+            "3" => {
+                let _ = cmd_app(cfg_path, data_path, profile, unlock_store, store, &["installations".to_string()]);
+            }
+            "4" => {
+                let _ = emit_ok_value(backup_mgr.stats(None));
+            }
+            "5" => {
+                let _ = cmd_backup(backup_mgr, cloud_mgr, &["snapshot".to_string()]);
+            }
+            "6" => {
+                let _ = cmd_backup_cloud(cloud_mgr, &["list".to_string()]);
+            }
+            "7" => {
+                let _ = cmd_integrate(&["status".to_string()]);
+            }
+            "8" => {
+                let _ = cmd_audit(audit_log, &["verify".to_string()]);
+            }
+            "0" | "q" | "salir" => break,
+            _ => println!("Opcion no reconocida."),
+        }
+    }
+    0
+}
+
 fn main() {
     let args: Vec<String> = env::args().skip(1).collect();
     process::exit(run(&args));
@@ -1306,6 +1470,37 @@ mod tests {
         assert_eq!(c_res["configured"], true);
         cloud.configure("folder", &sync_dir.to_string_lossy(), None, None, Some(true)).unwrap();
         assert!(cloud.is_auto_cloud_enabled());
+
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn fase_r4_broker_integrate_y_git_local() {
+        let root = temp_dir("r4_srv");
+        let home_dir = root.join("home");
+        fs::create_dir_all(home_dir.join(".claude")).unwrap();
+        fs::create_dir_all(home_dir.join(".gemini")).unwrap();
+
+        // 1. Integración multi-agente
+        let detected = integrate::detect_agent_targets(Some(&home_dir));
+        assert!(detected.iter().any(|a| a["agent"] == "claude-code" && a["detected"] == true));
+        let inst = integrate::install_agent_integration("claude-code", Some(&home_dir), None, Some("gtm")).unwrap();
+        assert_eq!(inst["installed"], true);
+        assert!(home_dir.join(".claude/skills/github-token-manager/SKILL.md").is_file());
+        let uninst = integrate::uninstall_agent_integration("claude-code", Some(&home_dir), None).unwrap();
+        assert_eq!(uninst["removed"], true);
+
+        // 2. Broker descriptor y estado cuando no está corriendo
+        let st = broker::broker_status(&root, "default");
+        assert_eq!(st["running"], false);
+
+        // 3. Contrib check DCO/CLA sin invocar subprocesos externos obligatorios
+        let contrib_repo = root.join("contrib");
+        fs::create_dir_all(&contrib_repo).unwrap();
+        fs::write(contrib_repo.join("CONTRIBUTING.md"), "Please add Signed-off-by (DCO).").unwrap();
+        let pol = git_local::check_contribution_policy(Some(&contrib_repo.to_string_lossy()));
+        assert_eq!(pol["dco_detected"], true);
+        assert_eq!(pol["cla_detected"], false);
 
         let _ = fs::remove_dir_all(&root);
     }
