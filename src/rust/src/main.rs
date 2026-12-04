@@ -17,7 +17,7 @@ pub use sha256::sha256_hex;
 use std::collections::BTreeMap;
 use std::env;
 use std::fs;
-use std::io::{self, BufRead};
+use std::io::{self, BufRead, IsTerminal};
 use std::path::{Path, PathBuf};
 use std::process::{self, Command};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -924,10 +924,6 @@ fn run(raw_args: &[String]) -> i32 {
         }
     }
 
-    if rest.is_empty() {
-        return emit_error("INVALID_ARGUMENT", "Argumentos invalidos: falta subcomando", 1);
-    }
-
     let (cfg_path, data_path) = resolve_dirs(config_dir.as_deref(), data_dir.as_deref());
     let bindings = ProjectBindingStore::new(&data_path);
     let cwd = env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
@@ -947,6 +943,13 @@ fn run(raw_args: &[String]) -> i32 {
     let unlock_store = PemUnlockSessionStore::new(&data_path, &profile);
     let backup_mgr = GitBackupManager::new(&data_path, &cfg_path, &profile);
     let cloud_mgr = CloudBackupManager::new(&data_path, &cfg_path, &profile);
+
+    if rest.is_empty() {
+        if io::stdin().is_terminal() && io::stdout().is_terminal() {
+            return cmd_menu(&cfg_path, &data_path, &profile, &unlock_store, &store, &backup_mgr, &cloud_mgr, &audit_log);
+        }
+        return emit_error("INVALID_ARGUMENT", "Argumentos invalidos: falta subcomando", 1);
+    }
 
     match rest[0].as_str() {
         "platform" => cmd_platform(&cfg_path, &data_path, &profile),
