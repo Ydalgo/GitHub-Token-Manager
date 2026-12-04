@@ -2,6 +2,13 @@
 
 Registro cronológico inverso de los cambios relevantes del proyecto. El resumen de cambios se mantiene en el [CHANGELOG.md](../../CHANGELOG.md) de la raíz.
 
+## 2026-12-04 — Verificación real de F2 (aislamiento y revocación) e IDEA-001
+
+| Área | Cambio | Estado |
+|---|---|---|
+| Pruebas reales F2 | Verificados `doctor --network`, `app installations`, `app token` acotado a `GitHub-Token-Manager`, rechazo `403` sobre `Ydalgo/Norma` y `app revoke` en `docs/PRUEBAS/estrategia_pruebas.md` | Verificado |
+| Ideas futuras | Registrada [IDEA-001](../IDEAS/PENDIENTES/IDEA-001-asistente-configuracion-github-app.md) para asistente guiado/Manifest de configuración de GitHub App | Registrado |
+
 ## 2026-12-04 — Licencia dual (EUPL-1.2 | AGPL-3.0), NOTICE y DCO
 
 | Área | Cambio | Estado |
