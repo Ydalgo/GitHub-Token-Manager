@@ -32,7 +32,11 @@ from github_token_manager.infrastructure.oauth import GitHubOAuthDeviceFlow
 from github_token_manager.infrastructure.clock import SystemClock
 from github_token_manager.infrastructure.github_api import UrllibGitHubApiClient
 from github_token_manager.infrastructure.platform import PlatformSystemInfoProvider
-from github_token_manager.infrastructure.session_store import FileInstallationTokenCache, FileSessionStore
+from github_token_manager.infrastructure.session_store import (
+    FileInstallationTokenCache,
+    FileSessionStore,
+    ProjectBindingStore,
+)
 from github_token_manager.infrastructure.storage import FileKeyProvider, JsonFileConfigStore
 from github_token_manager.infrastructure.tools import detect_tool, download_and_install, verify_sha256
 from github_token_manager.presentation.cli import run
@@ -52,21 +56,29 @@ def _build_token_signer():
         return None
 
 
-def _extract_profile(argv: list[str] | None) -> str:
+def _extract_profile(argv: list[str] | None, binding_store: ProjectBindingStore | None = None) -> str:
     args = argv if argv is not None else sys.argv[1:]
     for idx, item in enumerate(args):
         if item == "--profile" and idx + 1 < len(args):
             return args[idx + 1]
         if item.startswith("--profile="):
             return item.split("=", 1)[1]
-    return os.environ.get("GTM_PROFILE", "default")
+    env_profile = os.environ.get("GTM_PROFILE")
+    if env_profile:
+        return env_profile
+    if binding_store is not None:
+        bound = binding_store.resolve_profile(Path.cwd())
+        if bound:
+            return bound
+    return "default"
 
 
 def main(argv: list[str] | None = None) -> int:
     """Cablea las dependencias y ejecuta la CLI."""
-    profile = _extract_profile(argv)
     system_info_provider = PlatformSystemInfoProvider()
     info = system_info_provider.get()
+    binding_store = ProjectBindingStore(info.data_dir)
+    profile = _extract_profile(argv, binding_store=binding_store)
     token_signer = _build_token_signer()
     config_store = JsonFileConfigStore(info.config_dir, profile=profile)
     session_store = FileSessionStore(info.data_dir, profile=profile)
@@ -124,6 +136,7 @@ def main(argv: list[str] | None = None) -> int:
         ),
         "whoami_use_case": whoami_use_case,
         "session_store": session_store,
+        "binding_store": binding_store,
         "git_credential_use_case": GitCredentialUseCase(session_store),
         "exec_use_case": ExecWithSessionUseCase(session_store),
         "login_use_case": login_use_case,

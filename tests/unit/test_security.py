@@ -18,7 +18,11 @@ from github_token_manager.application.use_cases import (
     StartSessionUseCase,
     WhoAmIUseCase,
 )
-from github_token_manager.infrastructure.session_store import FileInstallationTokenCache, FileSessionStore
+from github_token_manager.infrastructure.session_store import (
+    FileInstallationTokenCache,
+    FileSessionStore,
+    ProjectBindingStore,
+)
 from github_token_manager.infrastructure.storage import JsonFileConfigStore
 from github_token_manager.presentation.cli import run
 
@@ -267,6 +271,33 @@ class SecurityAndF2Test(unittest.TestCase):
         )
         cfg = JsonFileConfigStore(str(self.dir), profile="trabajo").load()
         self.assertEqual(cfg["app_id"], "555")
+
+    def test_bind_asocia_carpeta_y_resuelve_desde_subdirectorio(self) -> None:
+        binding_store = ProjectBindingStore(str(self.dir))
+        repo_dir = self.dir / "mi_proyecto"
+        sub_dir = repo_dir / "src" / "modulo"
+        sub_dir.mkdir(parents=True)
+
+        out = io.StringIO()
+        code = run(
+            ["bind", "trabajo", "--dir", str(repo_dir)],
+            deps={"binding_store": binding_store, "stdout": out, "stderr": io.StringIO()},
+        )
+        self.assertEqual(code, 0)
+        self.assertEqual(json.loads(out.getvalue())["data"]["profile"], "trabajo")
+        self.assertEqual(binding_store.resolve_profile(sub_dir), "trabajo")
+
+        out_list = io.StringIO()
+        self.assertEqual(run(["bindings"], deps={"binding_store": binding_store, "stdout": out_list, "stderr": io.StringIO()}), 0)
+        self.assertEqual(len(json.loads(out_list.getvalue())["data"]["bindings"]), 1)
+
+        out_un = io.StringIO()
+        self.assertEqual(
+            run(["unbind", "--dir", str(repo_dir)], deps={"binding_store": binding_store, "stdout": out_un, "stderr": io.StringIO()}),
+            0,
+        )
+        self.assertTrue(json.loads(out_un.getvalue())["data"]["unbound"])
+        self.assertIsNone(binding_store.resolve_profile(sub_dir))
 
 
 if __name__ == "__main__":

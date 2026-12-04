@@ -2,6 +2,14 @@
 
 Registro cronológico inverso de los cambios relevantes del proyecto. El resumen de cambios se mantiene en el [CHANGELOG.md](../../CHANGELOG.md) de la raíz.
 
+## 2026-12-04 — Asociación automática carpeta a perfil (`bind` / `unbind` / `bindings`)
+
+| Área | Cambio | Estado |
+|---|---|---|
+| Perfiles automáticos | `ProjectBindingStore` en `projects.json` + resolución automática desde el directorio de trabajo en `__main__.py` | Implementado |
+| CLI | Comandos `gtm bind <perfil>`, `gtm unbind` y `gtm bindings` | Implementado |
+| Pruebas | Suite completa con 77 pruebas (65 unitarias, 8 integración, 4 conformidad) | En verde |
+
 ## 2026-12-04 — Plugin Antigravity y empaquetador portable
 
 | Área | Cambio | Estado |

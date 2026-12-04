@@ -193,3 +193,57 @@ class FileInstallationTokenCache:
 
     def clear(self) -> None:
         self._file_path.unlink(missing_ok=True)
+
+
+class ProjectBindingStore:
+    """Asocia carpetas de proyecto con perfiles de `gtm` en `projects.json` (sin secretos)."""
+
+    DEFAULT_FILENAME = "projects.json"
+
+    def __init__(self, data_dir: str) -> None:
+        self._data_dir = Path(data_dir)
+        self._file_path = self._data_dir / self.DEFAULT_FILENAME
+
+    @staticmethod
+    def _norm_path(project_dir: str | Path) -> str:
+        resolved = str(Path(project_dir).expanduser().resolve())
+        return resolved.lower() if os.name == "nt" else resolved
+
+    def list_bindings(self) -> dict[str, str]:
+        if not self._file_path.is_file():
+            return {}
+        try:
+            data = json.loads(self._file_path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return {}
+        return data if isinstance(data, dict) else {}
+
+    def bind(self, project_dir: str | Path, profile: str) -> dict[str, str]:
+        norm_profile = normalize_profile(profile)
+        key = self._norm_path(project_dir)
+        bindings = self.list_bindings()
+        bindings[key] = norm_profile
+        self._data_dir.mkdir(parents=True, exist_ok=True)
+        self._file_path.write_text(json.dumps(bindings, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        return {"path": key, "profile": norm_profile}
+
+    def unbind(self, project_dir: str | Path) -> bool:
+        key = self._norm_path(project_dir)
+        bindings = self.list_bindings()
+        if key not in bindings:
+            return False
+        del bindings[key]
+        self._data_dir.mkdir(parents=True, exist_ok=True)
+        self._file_path.write_text(json.dumps(bindings, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        return True
+
+    def resolve_profile(self, cwd: str | Path) -> str | None:
+        bindings = self.list_bindings()
+        if not bindings:
+            return None
+        current = Path(cwd).expanduser().resolve()
+        for candidate in (current, *current.parents):
+            key = self._norm_path(candidate)
+            if key in bindings:
+                return bindings[key]
+        return None

@@ -136,6 +136,18 @@ def build_parser() -> argparse.ArgumentParser:
     p_tools_install.add_argument("--filename", help="Nombre de archivo alternativo")
     p_tools_install.set_defaults(func=_run_tools_install)
 
+    p_bind = sub.add_parser("bind", help="Asocia una carpeta de proyecto a un perfil de gtm")
+    p_bind.add_argument("profile_name", help="Nombre del perfil (p. ej. trabajo)")
+    p_bind.add_argument("--dir", help="Carpeta del proyecto (por defecto la actual)")
+    p_bind.set_defaults(func=_run_bind)
+
+    p_unbind = sub.add_parser("unbind", help="Elimina la asociacion de perfil de una carpeta")
+    p_unbind.add_argument("--dir", help="Carpeta del proyecto (por defecto la actual)")
+    p_unbind.set_defaults(func=_run_unbind)
+
+    p_bindings = sub.add_parser("bindings", help="Lista las asociaciones carpeta -> perfil")
+    p_bindings.set_defaults(func=_run_bindings)
+
     return parser
 
 
@@ -231,6 +243,23 @@ def _run_tools_install(args: argparse.Namespace, deps: dict) -> int:
             filename=getattr(args, "filename", None),
         )
     )
+
+
+def _run_bind(args: argparse.Namespace, deps: dict) -> int:
+    target_dir = getattr(args, "dir", None) or os.getcwd()
+    res = deps["binding_store"].bind(target_dir, args.profile_name)
+    return _emit_json({"schema": "gtm/v1", "ok": True, "data": res})
+
+
+def _run_unbind(args: argparse.Namespace, deps: dict) -> int:
+    target_dir = getattr(args, "dir", None) or os.getcwd()
+    removed = deps["binding_store"].unbind(target_dir)
+    return _emit_json({"schema": "gtm/v1", "ok": True, "data": {"unbound": removed, "path": str(Path(target_dir).resolve())}})
+
+
+def _run_bindings(args: argparse.Namespace, deps: dict) -> int:
+    del args
+    return _emit_json({"schema": "gtm/v1", "ok": True, "data": {"bindings": deps["binding_store"].list_bindings()}})
 
 
 def _run_platform(args: argparse.Namespace, deps: dict) -> int:
