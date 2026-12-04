@@ -64,6 +64,34 @@ class ContractV1ConformityTest(unittest.TestCase):
         self.assertFalse(payload["ok"])
         self.assertEqual(payload["error"]["code"], "CONFIG_ERROR")
 
+    def test_rust_binario_cumple_esquema_v1_si_existe(self) -> None:
+        root = Path(__file__).resolve().parents[2]
+        exe_name = "gtm.exe" if os.name == "nt" else "gtm"
+        rust_bin = root / "src" / "rust" / "target" / "release" / exe_name
+        if not rust_bin.is_file():
+            self.skipTest(f"Binario Rust no compilado aún en {rust_bin}")
+
+        def _run_rust(*args: str) -> subprocess.CompletedProcess[str]:
+            return subprocess.run([str(rust_bin), *args], capture_output=True, text=True, timeout=15)
+
+        p1 = _run_rust("platform")
+        self.assertEqual(p1.returncode, 0)
+        j1 = json.loads(p1.stdout)
+        self.assertEqual(j1["schema"], "gtm/v1")
+        self.assertEqual(j1["data"]["runtime"], "rust-native")
+
+        p2 = _run_rust("tools", "status")
+        self.assertEqual(p2.returncode, 0)
+        self.assertIn("tools", json.loads(p2.stdout)["data"])
+
+        p3 = _run_rust()
+        self.assertEqual(p3.returncode, 1)
+        self.assertEqual(json.loads(p3.stderr)["error"]["code"], "INVALID_ARGUMENT")
+
+        p4 = _run_rust("tools", "verify", "--file", __file__, "--sha256", "0" * 64)
+        self.assertEqual(p4.returncode, 1)
+        self.assertEqual(json.loads(p4.stderr)["error"]["code"], "CONFIG_ERROR")
+
 
 if __name__ == "__main__":
     unittest.main()

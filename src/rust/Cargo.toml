@@ -1,0 +1,10 @@
+[package]
+name = "gtm"
+version = "0.1.0"
+edition = "2021"
+description = "Binario nativo de GitHub Token Manager (contrato gtm/v1, ADR-0002)"
+license = "EUPL-1.2 OR AGPL-3.0"
+
+[[bin]]
+name = "gtm"
+path = "src/main.rs"

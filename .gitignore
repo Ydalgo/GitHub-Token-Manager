@@ -267,3 +267,7 @@ credentials/
 # Directorio temporal de las pruebas y de pip
 /tmp_tests/
 /tmp_pip/
+
+# Compilaciones Rust
+/src/rust/target/
+*.rs.bk
