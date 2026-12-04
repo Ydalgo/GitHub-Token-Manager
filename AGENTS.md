@@ -111,4 +111,4 @@ Cualquier agente puede operar con GitHub usando este repositorio desde cualquier
 - **Ejecutar `git` o `gh` autenticado:** `.\lanzador.cmd exec -- git push origin main`
 - **Token temporal acotado (GitHub App):** `.\lanzador.cmd app token --installation-id <ID> --repo <REPO> --perm contents=write --save-session`
 - **Multi-proyecto:** añade `--profile <nombre>` antes del subcomando para aislar configuración y sesión.
-- **Skill para Antigravity:** plantilla lista en `recursos/antigravity/github-token-manager/SKILL.md`.
+- **Skill para Antigravity:** plugin listo en `recursos/antigravity/plugin/` (`skills/github-token-manager/SKILL.md`).

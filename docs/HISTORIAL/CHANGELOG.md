@@ -2,6 +2,14 @@
 
 Registro cronológico inverso de los cambios relevantes del proyecto. El resumen de cambios se mantiene en el [CHANGELOG.md](../../CHANGELOG.md) de la raíz.
 
+## 2026-12-04 — Plugin Antigravity y empaquetador portable
+
+| Área | Cambio | Estado |
+|---|---|---|
+| Plugin Antigravity | Empaquetado en `recursos/antigravity/plugin/` (`plugin.json` + `SKILL.md` sin reglas pesadas) | Implementado |
+| Empaquetado | `herramientas/empaquetar.py`: genera `.zip` portable y `.sha256` en `compilaciones/` | Implementado |
+| Pruebas | Suite completa con 76 pruebas (64 unitarias, 8 integración, 4 conformidad) | En verde |
+
 ## 2026-12-04 — Aprovisionamiento SHA-256 (`tools install`) y suite de conformidad `gtm/v1`
 
 | Área | Cambio | Estado |

@@ -145,6 +145,34 @@ class ToolsAndIntegrityTest(unittest.TestCase):
             server.shutdown()
             server.server_close()
 
+    def test_empaquetar_crea_zip_y_sha256_sin_datos_ni_pycache(self) -> None:
+        import importlib.util
+
+        script = Path(__file__).resolve().parents[2] / "herramientas" / "empaquetar.py"
+        spec = importlib.util.spec_from_file_location("empaquetar", script)
+        mod = importlib.util.module_from_spec(spec)
+        assert spec and spec.loader
+        spec.loader.exec_module(mod)
+
+        proj = self.dir / "repo"
+        (proj / "src" / "pkg").mkdir(parents=True)
+        (proj / "src" / "pkg" / "__init__.py").write_text("", encoding="utf-8")
+        (proj / "src" / "pkg" / "__pycache__").mkdir()
+        (proj / "src" / "pkg" / "__pycache__" / "a.pyc").write_bytes(b"pyc")
+        (proj / "datos").mkdir()
+        (proj / "datos" / "secret.db").write_bytes(b"db")
+        (proj / "lanzador.cmd").write_text("@echo off\n", encoding="utf-8")
+
+        zip_path, sha = mod.build_release_zip(proj, version="0.1.0")
+        self.assertTrue(zip_path.is_file())
+        self.assertEqual(len(sha), 64)
+        self.assertTrue((proj / "compilaciones" / f"{zip_path.name}.sha256").is_file())
+        with zipfile.ZipFile(zip_path, "r") as zf:
+            names = zf.namelist()
+        self.assertIn("lanzador.cmd", names)
+        self.assertIn("src/pkg/__init__.py", names)
+        self.assertFalse(any("__pycache__" in n or "datos/" in n for n in names))
+
 
 if __name__ == "__main__":
     unittest.main()

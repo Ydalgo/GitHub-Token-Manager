@@ -1,0 +1,6 @@
+{
+  "name": "github-token-manager",
+  "version": "0.1.0",
+  "description": "Autentica comandos git y gh en cualquier proyecto usando sesiones cifradas y tokens temporales F2 sin exponer credenciales.",
+  "author": "Ydalgo"
+}
