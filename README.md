@@ -174,12 +174,12 @@ Los directorios `runtime/`, `binarios/`, `datos/` y `compilaciones/` son locales
 
 ## 11. Créditos y Agradecimientos
 
-Este proyecto se construye y evoluciona mediante desarrollo asistido en colaboración con modelos de Inteligencia Artificial que han aportado en distintas etapas:
+Este proyecto nace de las ideas y dirección de su autor (**Ydalgo**), construido en distintas etapas con el apoyo de modelos de Inteligencia Artificial:
 
-- **ChatGPT (OpenAI):** Por su asistencia durante el diseño arquitectónico inicial, la planificación técnica y la elaboración de la documentación base.
-- **DeepSeek:** Por su colaboración durante la auditoría, el saneamiento y el completado documental.
-- **GLM (Z.ai) en DeepSeek Harness (DSH):** Por su aportación en la ejecución y validación dentro de DeepSeek Harness.
-- **Gemini (Antigravity):** Por el desarrollo técnico, la depuración de extremo a extremo, la implementación de almacenamiento seguro DPAPI, los tokens temporales F2, los perfiles multi-proyecto, la suite de conformidad y la automatización del flujo completo con GitHub.
+- **ChatGPT (OpenAI):** Por su asistencia en la organización del proyecto, la definición completa de la arquitectura y la maduración de la idea inicial hasta dejarla lista para su creación.
+- **DeepSeek:** Por ayudar en primera instancia a materializar el proyecto y sentar sus bases iniciales.
+- **GLM (Z.ai) en DeepSeek Harness (DSH):** Por continuar la materialización técnica del proyecto y avanzar las primeras fases funcionales.
+- **Gemini (Antigravity):** Por recoger el proyecto en ese punto, depurar el flujo completo y llevarlo a producción funcional con almacenamiento seguro (DPAPI / `0600`), integración con Git (`exec` / `git-credential`), ciclo completo de tokens F2, perfiles multi-proyecto, aprovisionamiento SHA-256, menú interactivo, CI multiplataforma y suite de conformidad.
 
 Las decisiones de diseño, revisión, publicación y mantenimiento corresponden a los responsables del proyecto.
 
