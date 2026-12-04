@@ -30,6 +30,8 @@ def run_menu(
         output_fn("6. Verificar GitHub App e instalaciones")
         output_fn("7. Crear plantilla de configuracion (init)")
         output_fn("8. Informacion de plataforma (platform)")
+        output_fn("9. Token temporal de instalacion (F2)")
+        output_fn("10. Estado de herramientas y runtime (tools)")
         output_fn("0. Salir")
 
         try:
@@ -70,8 +72,27 @@ def run_menu(
                 _run_init(argparse.Namespace(dir=None, force=False, app_id=None, key_path=None), deps)
             elif choice == "8":
                 _print_result(output_fn, deps["platform_use_case"].execute())
+            elif choice == "9":
+                inst_raw = input_fn("ID de instalacion (vacio para revocar actual): ").strip()
+                if not inst_raw:
+                    _print_result(output_fn, deps["app_revoke_use_case"].execute())
+                elif inst_raw.isdigit():
+                    repo = input_fn("Repositorio concreto (vacio = todos): ").strip()
+                    repos = [repo] if repo else None
+                    _print_result(
+                        output_fn,
+                        deps["app_token_use_case"].execute(
+                            installation_id=int(inst_raw),
+                            repositories=repos,
+                            save_session=True,
+                        ),
+                    )
+                else:
+                    output_fn("El ID de instalacion debe ser numerico.")
+            elif choice == "10":
+                _print_result(output_fn, deps["tools_status_use_case"].execute())
             else:
-                output_fn("Opcion no valida. Elige un numero del 0 al 8.")
+                output_fn("Opcion no valida. Elige un numero del 0 al 10.")
         except AppError as exc:
             output_fn(f"Error ({exc.code}): {exc.message}")
 

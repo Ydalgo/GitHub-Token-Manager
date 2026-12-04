@@ -29,7 +29,7 @@ Se evaluó mantener scripts separados en PowerShell/CMD frente a centralizar tod
 | `gtm [--profile P] login \| start \| whoami \| logout` | Sesión OAuth de usuario |
 | `gtm [--profile P] exec -- <cmd...>` | Ejecuta subproceso con credenciales en memoria |
 | `gtm [--profile P] git-credential {get,store,erase}` | Conector credential helper de Git |
-| `gtm [--profile P] menu` | Menú interactivo numerado (0-8) |
+| `gtm [--profile P] menu` | Menú interactivo numerado (0-10) |
 
 ---
 

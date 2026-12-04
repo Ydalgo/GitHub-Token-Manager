@@ -2,6 +2,13 @@
 
 Registro cronológico inverso de los cambios relevantes del proyecto. El resumen de cambios se mantiene en el [CHANGELOG.md](../../CHANGELOG.md) de la raíz.
 
+## 2026-12-04 — Limpieza de raíz y ampliación del menú (F2 y tools)
+
+| Área | Cambio | Estado |
+|---|---|---|
+| Limpieza | Eliminados `gtm.cmd`, `gtm.ps1`, `tmp_pip/` y `tmp_tests/` dejando `lanzador.cmd` como lanzador único en Windows | Completado |
+| Menú | Añadidas opciones 9 (token temporal F2 / revocar) y 10 (`tools status`) en `presentation/menu.py` | Implementado |
+
 ## 2026-12-04 — Herramientas externas, verificación SHA-256 y lanzador Ubuntu
 
 | Área | Cambio | Estado |
