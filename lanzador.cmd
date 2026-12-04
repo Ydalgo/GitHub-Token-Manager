@@ -1,6 +1,20 @@
 @echo off
 setlocal
 set "HERE=%~dp0"
+set "RUST_BIN="
+if exist "%HERE%compilaciones\gtm-windows-x86_64.exe" (
+    set "RUST_BIN=%HERE%compilaciones\gtm-windows-x86_64.exe"
+) else if exist "%HERE%src\rust\target\release\gtm.exe" (
+    set "RUST_BIN=%HERE%src\rust\target\release\gtm.exe"
+)
+if defined RUST_BIN (
+    if "%~1"=="" (
+        "%RUST_BIN%" menu
+    ) else (
+        "%RUST_BIN%" %*
+    )
+    exit /b %ERRORLEVEL%
+)
 set "PYTHONPATH=%HERE%src"
 set "PYTHON_BIN=python"
 where python >nul 2>nul

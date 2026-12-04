@@ -24,16 +24,38 @@ def _estimate_tokens(text: str) -> int:
     return max(1, (len(text) + 3) // 4)
 
 
-def _measure_cli(project_root: Path, *args: str) -> tuple[float, str]:
+def _find_rust_binary(project_root: Path) -> Path | None:
+    candidates = [
+        project_root / "compilaciones" / "gtm-windows-x86_64.exe",
+        project_root / "src" / "rust" / "target" / "release" / "gtm.exe",
+        project_root / "compilaciones" / "gtm-linux-x86_64",
+        project_root / "src" / "rust" / "target" / "release" / "gtm",
+    ]
+    for cand in candidates:
+        if cand.is_file():
+            return cand
+    return None
+
+
+def _measure_cli(project_root: Path, *args: str, runtime: str = "python") -> tuple[float, str]:
     import os
 
     env = dict(os.environ)
-    env["PYTHONPATH"] = str(project_root / "src")
+    if runtime == "rust":
+        rust_bin = _find_rust_binary(project_root)
+        if rust_bin is None:
+            raise FileNotFoundError("No se encontró el binario Rust compilado.")
+        cmd = [str(rust_bin), *args]
+    else:
+        env["PYTHONPATH"] = str(project_root / "src")
+        cmd = [sys.executable, "-m", "github_token_manager", *args]
     t0 = time.perf_counter()
     proc = subprocess.run(
-        [sys.executable, "-m", "github_token_manager", *args],
+        cmd,
         capture_output=True,
         text=True,
+        encoding="utf-8",
+        errors="replace",
         env=env,
         timeout=15,
     )
@@ -42,7 +64,7 @@ def _measure_cli(project_root: Path, *args: str) -> tuple[float, str]:
     return elapsed_ms, output
 
 
-def run_benchmark(project_root: Path) -> dict:
+def run_benchmark(project_root: Path, runtime: str = "python") -> dict:
     """Ejecuta la comparativa real sobre archivos y comandos del repositorio."""
     readme = (project_root / "README.md").read_text(encoding="utf-8")
     arch = (project_root / "docs" / "ARQUITECTURA.md").read_text(encoding="utf-8")
@@ -69,8 +91,8 @@ def run_benchmark(project_root: Path) -> dict:
         + (project_root / "src" / "github_token_manager" / "infrastructure" / "github_api.py").read_text(encoding="utf-8")
     )
     ms_base2 = (time.perf_counter() - t0_base2) * 1000.0
-    ms_platform, out_platform = _measure_cli(project_root, "platform")
-    ms_tools, out_tools = _measure_cli(project_root, "tools", "status")
+    ms_platform, out_platform = _measure_cli(project_root, "platform", runtime=runtime)
+    ms_tools, out_tools = _measure_cli(project_root, "tools", "status", runtime=runtime)
     gtm_runtime_output = out_platform + "\n" + out_tools
     ms_gtm2 = ms_platform + ms_tools
 
@@ -125,6 +147,7 @@ def run_benchmark(project_root: Path) -> dict:
 
     return {
         "schema": "gtm/benchmark-v1",
+        "runtime": runtime,
         "scenarios": scenarios,
         "summary": {
             "total_tokens_without_gtm": total_without,
@@ -169,8 +192,14 @@ def format_markdown(report: dict) -> str:
 
 if __name__ == "__main__":
     root = Path(__file__).resolve().parents[1]
-    data = run_benchmark(root)
-    if "--markdown" in sys.argv:
-        print(format_markdown(data))
+    if "--compare" in sys.argv:
+        py_data = run_benchmark(root, runtime="python")
+        rs_data = run_benchmark(root, runtime="rust")
+        print(json.dumps({"python": py_data, "rust": rs_data}, ensure_ascii=False, indent=2))
     else:
-        print(json.dumps(data, ensure_ascii=False, indent=2))
+        rt = "rust" if "--rust" in sys.argv else "python"
+        data = run_benchmark(root, runtime=rt)
+        if "--markdown" in sys.argv:
+            print(format_markdown(data))
+        else:
+            print(json.dumps(data, ensure_ascii=False, indent=2))
