@@ -32,6 +32,7 @@
 2. **Inicia el gestor** desde la carpeta del proyecto que quieras o haciendo doble clic:
    - **Windows:** `.\lanzador.cmd` (menú interactivo) o `.\lanzador.cmd start` (sesión directa).
    - **Ubuntu:** `./herramientas/ubuntu/lanzador.sh` (menú interactivo) o `./herramientas/ubuntu/lanzador.sh start`.
+   - **Sin pasos previos en GitHub:** no hace falta crear una OAuth App ni tener nada configurado previamente en *Authorized OAuth Apps*; al autorizar el código en el navegador por primera vez, queda listo automáticamente.
 3. **Usa `git` o `gh` en cualquier repositorio** sin guardar tokens en claro:
    - `.\lanzador.cmd exec -- git push`
    - Con perfiles separados por proyecto: `.\lanzador.cmd --profile trabajo exec -- git push`
