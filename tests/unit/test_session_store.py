@@ -199,7 +199,7 @@ class CliSessionIntegrationTest(unittest.TestCase):
         payload = json.loads(out.getvalue())
         self.assertEqual(payload["data"]["session"], "nueva")
         self.assertEqual(payload["data"]["login"], "ydalgo")
-        self.assertEqual(flow.scopes, ["repo"])
+        self.assertEqual(flow.scopes, ["repo workflow"])
 
         # 2. Con sesión activa -> reutiliza sin volver a pedir device code.
         out2 = io.StringIO()

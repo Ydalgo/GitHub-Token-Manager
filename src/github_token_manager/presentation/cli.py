@@ -99,7 +99,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     p_start = sub.add_parser("start", help="Prepara y verifica la sesion completa en GitHub")
     p_start.add_argument("--client-id", help="Client ID de la OAuth App (o GHM_OAUTH_CLIENT_ID)")
-    p_start.add_argument("--scope", default="repo", help="Scopes solicitados (por defecto: repo)")
+    p_start.add_argument("--scope", default="repo workflow", help="Scopes solicitados (por defecto: repo workflow)")
     p_start.set_defaults(func=_run_start)
 
     p_menu = sub.add_parser("menu", help="Abre el menu interactivo con todas las funciones")
@@ -171,7 +171,7 @@ def _run_exec(args: argparse.Namespace, deps: dict) -> int:
 
 def _run_start(args: argparse.Namespace, deps: dict) -> int:
     client_id = getattr(args, "client_id", None) or os.environ.get("GHM_OAUTH_CLIENT_ID")
-    scope = getattr(args, "scope", None) or "repo"
+    scope = getattr(args, "scope", None) or "repo workflow"
     return _emit_json(deps["start_use_case"].execute(client_id=client_id, scope=scope))
 
 

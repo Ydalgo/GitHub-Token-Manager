@@ -383,7 +383,7 @@ class StartSessionUseCase:
         self._login = login_use_case
         self._whoami = whoami_use_case
 
-    def execute(self, client_id: str | None = None, scope: str = "repo") -> dict:
+    def execute(self, client_id: str | None = None, scope: str = "repo workflow") -> dict:
         token = self._session_store.load()
         if token:
             try:

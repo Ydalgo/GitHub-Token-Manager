@@ -42,7 +42,7 @@ def run_menu(
 
         try:
             if choice == "1":
-                _print_result(output_fn, deps["start_use_case"].execute(scope="repo"))
+                _print_result(output_fn, deps["start_use_case"].execute(scope="repo workflow"))
             elif choice == "2":
                 store = deps.get("session_store")
                 token = store.load() if store is not None else None
