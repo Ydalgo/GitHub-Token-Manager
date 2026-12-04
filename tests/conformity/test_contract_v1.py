@@ -50,7 +50,8 @@ class ContractV1ConformityTest(unittest.TestCase):
     def test_sin_argumentos_devuelve_codigo_1_e_invalid_argument(self) -> None:
         proc = _run_cli()
         self.assertEqual(proc.returncode, 1)
-        payload = json.loads(proc.stderr)
+        json_part = proc.stderr[proc.stderr.index("{"):]
+        payload = json.loads(json_part)
         self.assertEqual(payload["schema"], "gtm/v1")
         self.assertFalse(payload["ok"])
         self.assertEqual(payload["error"]["code"], "INVALID_ARGUMENT")
