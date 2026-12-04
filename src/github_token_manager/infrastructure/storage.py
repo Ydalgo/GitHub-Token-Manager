@@ -48,7 +48,11 @@ class JsonFileConfigStore(ConfigStore):
                 "CONFIG_ERROR",
                 "El campo 'private_key_path' debe indicar la ruta de la clave privada PEM",
             )
-        return {"app_id": app_id.strip(), "private_key_path": key_path.strip()}
+        result = {"app_id": app_id.strip(), "private_key_path": key_path.strip()}
+        oauth_client_id = data.get("oauth_client_id")
+        if isinstance(oauth_client_id, str) and oauth_client_id.strip():
+            result["oauth_client_id"] = oauth_client_id.strip()
+        return result
 
 
 class FileKeyProvider(KeyProvider):

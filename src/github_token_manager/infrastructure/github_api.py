@@ -50,16 +50,48 @@ class UrllibGitHubApiClient(GitHubApiClient):
             return self._request_json("/user", token)
         raise AuthError("El valor proporcionado no tiene forma de token personal de GitHub")
 
-    def _request_json(self, path: str, jwt: str) -> dict:
+    def create_installation_token(
+        self,
+        jwt: str,
+        installation_id: int,
+        repositories: list[str] | None = None,
+        permissions: dict[str, str] | None = None,
+    ) -> dict:
+        """Solicita un token temporal de instalación acotado a repos/permisos."""
+        body: dict = {}
+        if repositories:
+            body["repositories"] = list(repositories)
+        if permissions:
+            body["permissions"] = dict(permissions)
+        return self._request_json(
+            f"/app/installations/{int(installation_id)}/access_tokens",
+            jwt,
+            method="POST",
+            payload=body if body else None,
+        )
+
+    def _request_json(
+        self,
+        path: str,
+        jwt: str,
+        method: str = "GET",
+        payload: dict | None = None,
+    ) -> dict:
+        headers = {
+            "Authorization": f"Bearer {jwt}",
+            "Accept": "application/vnd.github+json",
+            "X-GitHub-Api-Version": _API_VERSION,
+            "User-Agent": _USER_AGENT,
+        }
+        data: bytes | None = None
+        if payload is not None:
+            data = json.dumps(payload).encode("utf-8")
+            headers["Content-Type"] = "application/json"
         request = urllib.request.Request(
             self._base_url + path,
-            method="GET",
-            headers={
-                "Authorization": f"Bearer {jwt}",
-                "Accept": "application/vnd.github+json",
-                "X-GitHub-Api-Version": _API_VERSION,
-                "User-Agent": _USER_AGENT,
-            },
+            data=data,
+            method=method,
+            headers=headers,
         )
         try:
             with urllib.request.urlopen(request, timeout=self._timeout) as response:

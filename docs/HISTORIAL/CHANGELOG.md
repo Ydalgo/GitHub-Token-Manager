@@ -2,6 +2,15 @@
 
 Registro cronológico inverso de los cambios relevantes del proyecto. El resumen de cambios se mantiene en el [CHANGELOG.md](../../CHANGELOG.md) de la raíz.
 
+## 2026-12-04 — Tokens temporales F2, personalización multi-proyecto y auditoría de seguridad
+
+| Área | Cambio | Estado |
+|---|---|---|
+| F2 (GitHub App) | `CreateInstallationTokenUseCase` y `gtm app token --installation-id ... [--repo ...] [--perm k=v] [--save-session]` | Implementado |
+| Personalización | `oauth_client_id` opcional en `config.json` y detección de rama actual en `menu.py` | Implementado |
+| Seguridad | `ExecWithSessionUseCase` solo inyecta `GIT_CONFIG_*` para `git`; añadida suite `tests/unit/test_security.py` | Implementado |
+| Pruebas | Suite completa con 66 pruebas (58 unitarias y 8 de integración) | En verde |
+
 ## 2026-12-04 — Almacenamiento seguro de sesión (SessionStore, login/whoami/logout)
 
 | Área | Cambio | Estado |

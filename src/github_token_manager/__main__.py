@@ -12,6 +12,7 @@ import webbrowser
 
 from github_token_manager.application.use_cases import (
     AppVerifyUseCase,
+    CreateInstallationTokenUseCase,
     DoctorUseCase,
     ExecWithSessionUseCase,
     GitCredentialUseCase,
@@ -80,6 +81,14 @@ def main(argv: list[str] | None = None) -> int:
             clock=SystemClock(),
             github_api=UrllibGitHubApiClient(),
         ),
+        "app_token_use_case": CreateInstallationTokenUseCase(
+            config_store=JsonFileConfigStore(info.config_dir),
+            key_provider=FileKeyProvider(),
+            token_signer=token_signer,
+            clock=SystemClock(),
+            github_api=UrllibGitHubApiClient(),
+            session_store=session_store,
+        ),
         "doctor_use_case": DoctorUseCase(
             config_store=JsonFileConfigStore(info.config_dir),
             key_provider=FileKeyProvider(),
@@ -92,7 +101,12 @@ def main(argv: list[str] | None = None) -> int:
         "git_credential_use_case": GitCredentialUseCase(session_store),
         "exec_use_case": ExecWithSessionUseCase(session_store),
         "login_use_case": login_use_case,
-        "start_use_case": StartSessionUseCase(session_store, login_use_case, whoami_use_case),
+        "start_use_case": StartSessionUseCase(
+            session_store,
+            login_use_case,
+            whoami_use_case,
+            config_store=JsonFileConfigStore(info.config_dir),
+        ),
         "config_dir": info.config_dir,
     }
     return run(argv, deps=deps)

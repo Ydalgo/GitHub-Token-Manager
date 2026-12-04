@@ -1,0 +1,209 @@
+"""Pruebas de seguridad, tokens de instalación (F2) y personalización."""
+
+from __future__ import annotations
+
+import io
+import json
+import shutil
+import unittest
+from datetime import datetime, timezone
+from pathlib import Path
+from uuid import uuid4
+
+from github_token_manager.application.use_cases import (
+    CreateInstallationTokenUseCase,
+    ExecWithSessionUseCase,
+    LoginUseCase,
+    StartSessionUseCase,
+    WhoAmIUseCase,
+)
+from github_token_manager.infrastructure.storage import JsonFileConfigStore
+from github_token_manager.presentation.cli import run
+
+_TMP_ROOT = Path(__file__).resolve().parents[2] / "tmp_tests"
+
+
+class _FakeClock:
+    def now(self) -> datetime:
+        return datetime(2026, 12, 4, 3, 0, 0, tzinfo=timezone.utc)
+
+
+class _FakeConfigStore:
+    def __init__(self, oauth_client_id: str | None = None) -> None:
+        self._oauth = oauth_client_id
+
+    def load(self, path: str | None = None) -> dict:
+        data = {"app_id": "12345", "private_key_path": "/tmp/key.pem"}
+        if self._oauth:
+            data["oauth_client_id"] = self._oauth
+        return data
+
+
+class _FakeKeyProvider:
+    def load(self, path: str) -> bytes:
+        return b"-----BEGIN PRIVATE KEY-----\nSECRETO_PEM\n-----END PRIVATE KEY-----\n"
+
+
+class _FakeSigner:
+    def sign_app_jwt(self, app_id: str, private_key_pem: bytes, now: datetime) -> str:
+        return "jwt-secreto-de-prueba"
+
+
+class _FakeGitHubF2:
+    def __init__(self) -> None:
+        self.last_call: dict = {}
+
+    def get_user(self, token: str) -> dict:
+        return {"login": "ydalgo", "type": "User"}
+
+    def create_installation_token(
+        self,
+        jwt: str,
+        installation_id: int,
+        repositories: list[str] | None = None,
+        permissions: dict[str, str] | None = None,
+    ) -> dict:
+        self.last_call = {
+            "jwt": jwt,
+            "installation_id": installation_id,
+            "repositories": repositories,
+            "permissions": permissions,
+        }
+        return {
+            "token": "ghs_INSTALACION_SECRETO_999",
+            "expires_at": "2026-12-04T04:00:00Z",
+            "permissions": permissions or {"contents": "write"},
+            "repositories": [{"name": r} for r in (repositories or [])],
+        }
+
+
+class _MemorySessionStore:
+    def __init__(self, initial: str | None = None) -> None:
+        self.token = initial
+
+    def save(self, token: str) -> None:
+        self.token = token
+
+    def load(self) -> str | None:
+        return self.token
+
+    def clear(self) -> None:
+        self.token = None
+
+
+class SecurityAndF2Test(unittest.TestCase):
+    def setUp(self) -> None:
+        _TMP_ROOT.mkdir(parents=True, exist_ok=True)
+        self.dir = _TMP_ROOT / f"sec_{uuid4().hex}"
+        self.dir.mkdir(parents=True, exist_ok=True)
+
+    def tearDown(self) -> None:
+        shutil.rmtree(self.dir, ignore_errors=True)
+
+    def test_installation_token_acotado_no_filtra_secreto_en_json(self) -> None:
+        api = _FakeGitHubF2()
+        store = _MemorySessionStore()
+        uc = CreateInstallationTokenUseCase(
+            config_store=_FakeConfigStore(),
+            key_provider=_FakeKeyProvider(),
+            token_signer=_FakeSigner(),
+            clock=_FakeClock(),
+            github_api=api,
+            session_store=store,
+        )
+        out = io.StringIO()
+        code = run(
+            [
+                "app",
+                "token",
+                "--installation-id",
+                "77",
+                "--repo",
+                "GitHub-Token-Manager",
+                "--perm",
+                "contents=write",
+                "--save-session",
+            ],
+            deps={
+                "token_signer": _FakeSigner(),
+                "config_store": _FakeConfigStore(),
+                "app_token_use_case": uc,
+                "stdout": out,
+                "stderr": io.StringIO(),
+            },
+        )
+        self.assertEqual(code, 0)
+        raw_out = out.getvalue()
+        self.assertNotIn("ghs_INSTALACION_SECRETO_999", raw_out)
+        self.assertNotIn("jwt-secreto-de-prueba", raw_out)
+        self.assertNotIn("SECRETO_PEM", raw_out)
+        payload = json.loads(raw_out)
+        self.assertEqual(payload["data"]["installation_id"], 77)
+        self.assertEqual(payload["data"]["repositories"], ["GitHub-Token-Manager"])
+        self.assertEqual(payload["data"]["permissions"], {"contents": "write"})
+        self.assertTrue(payload["data"]["saved_to_session"])
+        self.assertEqual(store.load(), "ghs_INSTALACION_SECRETO_999")
+
+    def test_exec_solo_inyecta_config_git_para_binario_git(self) -> None:
+        store = _MemorySessionStore("tok-solo-entorno")
+        captured: dict = {}
+
+        class _Done:
+            returncode = 0
+
+        def _runner(cmd, env=None):
+            captured["cmd"] = cmd
+            captured["env"] = env
+            return _Done()
+
+        uc = ExecWithSessionUseCase(store)
+        uc.execute(["gh", "repo", "list"], runner=_runner, base_env={})
+        self.assertEqual(captured["env"]["GH_TOKEN"], "tok-solo-entorno")
+        self.assertEqual(captured["env"]["GITHUB_TOKEN"], "tok-solo-entorno")
+        self.assertNotIn("GIT_CONFIG_COUNT", captured["env"])
+        self.assertNotIn("tok-solo-entorno", " ".join(captured["cmd"]))
+
+    def test_config_json_admite_oauth_client_id_para_cualquier_proyecto(self) -> None:
+        cfg_file = self.dir / "config.json"
+        cfg_file.write_text(
+            json.dumps({
+                "app_id": "999",
+                "private_key_path": "/tmp/a.pem",
+                "oauth_client_id": "Ov23liPersonalizado",
+            }),
+            encoding="utf-8",
+        )
+        loaded = JsonFileConfigStore(str(self.dir)).load()
+        self.assertEqual(loaded["oauth_client_id"], "Ov23liPersonalizado")
+
+        seen_clients: list[str] = []
+
+        class _Flow:
+            def request_device_code(self, client_id: str, scope: str = "") -> dict:
+                seen_clients.append(client_id)
+                return {
+                    "device_code": "dc",
+                    "user_code": "1234-5678",
+                    "verification_uri": "https://github.com/login/device",
+                    "expires_in": 900,
+                    "interval": 1,
+                }
+
+            def poll_access_token(self, client_id: str, device_code: str) -> dict:
+                return {"access_token": "tok-custom"}
+
+        store = _MemorySessionStore()
+        login_uc = LoginUseCase(_Flow(), notify=lambda m: None, sleep=lambda s: None, session_store=store)
+        start_uc = StartSessionUseCase(
+            store,
+            login_uc,
+            WhoAmIUseCase(_FakeGitHubF2()),
+            config_store=JsonFileConfigStore(str(self.dir)),
+        )
+        res = start_uc.execute()
+        self.assertTrue(res["ok"])
+        self.assertEqual(seen_clients, ["Ov23liPersonalizado"])
+
+
+if __name__ == "__main__":
+    unittest.main()

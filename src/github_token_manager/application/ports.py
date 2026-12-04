@@ -67,6 +67,16 @@ class GitHubApiClient(abc.ABC):
     def get_user(self, token: str) -> dict:
         """Devuelve la cuenta asociada a un token personal (`GET /user`)."""
 
+    @abc.abstractmethod
+    def create_installation_token(
+        self,
+        jwt: str,
+        installation_id: int,
+        repositories: list[str] | None = None,
+        permissions: dict[str, str] | None = None,
+    ) -> dict:
+        """Solicita un token temporal de instalación (`POST /app/installations/{id}/access_tokens`)."""
+
 
 class OAuthDeviceFlow(abc.ABC):
     """OAuth device flow de GitHub (ADR-0005)."""

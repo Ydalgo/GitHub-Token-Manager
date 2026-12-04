@@ -10,6 +10,7 @@ import base64
 import os
 import subprocess
 import time
+from pathlib import Path
 
 from github_token_manager.application.ports import (
     Clock,
@@ -328,12 +329,14 @@ class ExecWithSessionUseCase:
     def __init__(self, session_store: SessionStore) -> None:
         self._session_store = session_store
 
-    def build_env(self, base_env: dict[str, str], token: str) -> dict[str, str]:
+    def build_env(self, base_env: dict[str, str], token: str, is_git: bool = True) -> dict[str, str]:
         env = dict(base_env)
         env["GITHUB_TOKEN"] = token
         env["GH_TOKEN"] = token
-        env["GIT_TERMINAL_PROMPT"] = "0"
+        if not is_git:
+            return env
 
+        env["GIT_TERMINAL_PROMPT"] = "0"
         basic = base64.b64encode(f"x-access-token:{token}".encode("utf-8")).decode("ascii")
         try:
             existing = int(env.get("GIT_CONFIG_COUNT", "0"))
@@ -363,7 +366,8 @@ class ExecWithSessionUseCase:
         resolved = token or self._session_store.load()
         if not resolved:
             raise UsageError("CONFIG_ERROR", "No hay sesión guardada; ejecuta 'gtm login' primero")
-        env = self.build_env(dict(base_env if base_env is not None else os.environ), resolved)
+        is_git = Path(command[0]).stem.lower() == "git"
+        env = self.build_env(dict(base_env if base_env is not None else os.environ), resolved, is_git=is_git)
         completed = runner(command, env=env)
         return int(completed.returncode)
 
@@ -378,10 +382,22 @@ class StartSessionUseCase:
         session_store: SessionStore,
         login_use_case: LoginUseCase,
         whoami_use_case: WhoAmIUseCase,
+        config_store: ConfigStore | None = None,
     ) -> None:
         self._session_store = session_store
         self._login = login_use_case
         self._whoami = whoami_use_case
+        self._config_store = config_store
+
+    def _configured_client_id(self) -> str | None:
+        if self._config_store is None:
+            return None
+        try:
+            cfg = self._config_store.load()
+        except UsageError:
+            return None
+        value = cfg.get("oauth_client_id")
+        return value.strip() if isinstance(value, str) and value.strip() else None
 
     def execute(self, client_id: str | None = None, scope: str = "repo workflow") -> dict:
         token = self._session_store.load()
@@ -400,7 +416,7 @@ class StartSessionUseCase:
             except AuthError:
                 pass
 
-        resolved_client_id = client_id or self.DEFAULT_CLIENT_ID
+        resolved_client_id = client_id or self._configured_client_id() or self.DEFAULT_CLIENT_ID
         new_token = self._login.execute(resolved_client_id, scope=scope)
         who = self._whoami.execute(new_token)
         return {
@@ -410,5 +426,65 @@ class StartSessionUseCase:
                 "logged_in": True,
                 "login": who["data"].get("login"),
                 "session": "nueva",
+            },
+        }
+
+
+class CreateInstallationTokenUseCase:
+    """Genera un token temporal de instalación acotado a repositorios y permisos (F2)."""
+
+    def __init__(
+        self,
+        config_store: ConfigStore,
+        key_provider: KeyProvider,
+        token_signer: TokenSigner,
+        clock: Clock,
+        github_api: GitHubApiClient,
+        session_store: SessionStore | None = None,
+    ) -> None:
+        self._config_store = config_store
+        self._key_provider = key_provider
+        self._token_signer = token_signer
+        self._clock = clock
+        self._github_api = github_api
+        self._session_store = session_store
+
+    def execute(
+        self,
+        installation_id: int,
+        repositories: list[str] | None = None,
+        permissions: dict[str, str] | None = None,
+        config: dict | None = None,
+        save_session: bool = False,
+    ) -> dict:
+        cfg = config or self._config_store.load()
+        jwt_token = _app_credentials(
+            self._config_store,
+            self._key_provider,
+            self._token_signer,
+            self._clock,
+            cfg,
+        )
+        raw = self._github_api.create_installation_token(
+            jwt_token,
+            installation_id=installation_id,
+            repositories=repositories,
+            permissions=permissions,
+        )
+        token = raw.get("token")
+        if not token:
+            raise AuthError("GitHub no devolvió un token de instalación válido")
+        if save_session and self._session_store is not None:
+            self._session_store.save(token)
+        repos_out = [r.get("name") for r in raw.get("repositories", []) if isinstance(r, dict) and r.get("name")]
+        return {
+            "schema": "gtm/v1",
+            "ok": True,
+            "data": {
+                "installation_id": installation_id,
+                "expires_at": raw.get("expires_at"),
+                "permissions": raw.get("permissions", {}),
+                "repositories": repos_out or list(repositories or []),
+                "saved_to_session": bool(save_session and self._session_store is not None),
             },
         }

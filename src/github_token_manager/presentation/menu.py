@@ -110,7 +110,9 @@ def _handle_git_push(
             if commit.returncode != 0:
                 output_fn("No se pudo crear el commit.")
                 return
-    rc = deps["exec_use_case"].execute(["git", "push", "origin", "main"])
+    branch_proc = subprocess.run(["git", "rev-parse", "--abbrev-ref", "HEAD"], capture_output=True, text=True)
+    branch = branch_proc.stdout.strip() if branch_proc.returncode == 0 and branch_proc.stdout.strip() else "main"
+    rc = deps["exec_use_case"].execute(["git", "push", "origin", branch])
     if rc == 0:
         output_fn("Subida a GitHub completada correctamente.")
     else:

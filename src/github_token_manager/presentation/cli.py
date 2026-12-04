@@ -65,6 +65,14 @@ def build_parser() -> argparse.ArgumentParser:
     p_inst.add_argument("--config", help="Ruta alternativa del archivo de configuración")
     p_inst.set_defaults(func=_run_app_installations)
 
+    p_tok = app_sub.add_parser("token", help="Solicita un token temporal de instalacion acotado")
+    p_tok.add_argument("--installation-id", type=int, required=True, help="ID de instalacion de la GitHub App")
+    p_tok.add_argument("--repo", action="append", default=[], help="Repositorio permitido (repetible)")
+    p_tok.add_argument("--perm", action="append", default=[], help="Permiso clave=valor (p. ej. contents=write)")
+    p_tok.add_argument("--config", help="Ruta alternativa del archivo de configuración")
+    p_tok.add_argument("--save-session", action="store_true", help="Guarda el token temporal en SessionStore")
+    p_tok.set_defaults(func=_run_app_token)
+
     p_doctor = sub.add_parser("doctor", help="Diagnostica configuracion, clave y acceso a GitHub")
     p_doctor.add_argument("--config", help="Ruta alternativa del archivo de configuración")
     p_doctor.add_argument("--network", action="store_true", help="Probar tambien contra la API real de GitHub")
@@ -209,6 +217,26 @@ def _run_app_verify(args: argparse.Namespace, deps: dict) -> int:
 def _run_app_installations(args: argparse.Namespace, deps: dict) -> int:
     _require_signer(deps)
     return _emit_json(deps["app_installations_use_case"].execute(_load_config(args, deps)))
+
+
+def _run_app_token(args: argparse.Namespace, deps: dict) -> int:
+    _require_signer(deps)
+    cfg = _load_config(args, deps)
+    permissions: dict[str, str] = {}
+    for item in getattr(args, "perm", []) or []:
+        if "=" not in item:
+            raise UsageError("INVALID_ARGUMENT", f"Permiso inválido '{item}'. Usa formato clave=valor")
+        key, value = item.split("=", 1)
+        permissions[key.strip()] = value.strip()
+    return _emit_json(
+        deps["app_token_use_case"].execute(
+            installation_id=args.installation_id,
+            repositories=list(getattr(args, "repo", []) or []) or None,
+            permissions=permissions or None,
+            config=cfg,
+            save_session=bool(getattr(args, "save_session", False)),
+        )
+    )
 
 
 def _run_doctor(args: argparse.Namespace, deps: dict) -> int:
