@@ -129,6 +129,13 @@ def build_parser() -> argparse.ArgumentParser:
     p_tools_verify.add_argument("--sha256", required=True, help="Resumen SHA-256 esperado (64 hex)")
     p_tools_verify.set_defaults(func=_run_tools_verify)
 
+    p_tools_install = tools_sub.add_parser("install", help="Descarga, verifica por SHA-256 e instala un artefacto")
+    p_tools_install.add_argument("--url", required=True, help="URL HTTPS de descarga")
+    p_tools_install.add_argument("--sha256", required=True, help="Resumen SHA-256 esperado (64 hex)")
+    p_tools_install.add_argument("--target", choices=["binarios", "runtime"], default="binarios", help="Destino local")
+    p_tools_install.add_argument("--filename", help="Nombre de archivo alternativo")
+    p_tools_install.set_defaults(func=_run_tools_install)
+
     return parser
 
 
@@ -213,6 +220,17 @@ def _run_tools_status(args: argparse.Namespace, deps: dict) -> int:
 
 def _run_tools_verify(args: argparse.Namespace, deps: dict) -> int:
     return _emit_json(deps["verify_integrity_use_case"].execute(args.file, args.sha256))
+
+
+def _run_tools_install(args: argparse.Namespace, deps: dict) -> int:
+    return _emit_json(
+        deps["provision_tool_use_case"].execute(
+            url=args.url,
+            expected_sha256=args.sha256,
+            target=args.target,
+            filename=getattr(args, "filename", None),
+        )
+    )
 
 
 def _run_platform(args: argparse.Namespace, deps: dict) -> int:

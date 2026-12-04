@@ -6,13 +6,20 @@ import hashlib
 import io
 import json
 import shutil
+import threading
 import unittest
+import zipfile
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from uuid import uuid4
 
-from github_token_manager.application.use_cases import ToolsStatusUseCase, VerifyIntegrityUseCase
+from github_token_manager.application.use_cases import (
+    ProvisionToolUseCase,
+    ToolsStatusUseCase,
+    VerifyIntegrityUseCase,
+)
 from github_token_manager.errors import UsageError
-from github_token_manager.infrastructure.tools import verify_sha256
+from github_token_manager.infrastructure.tools import download_and_install, verify_sha256
 from github_token_manager.presentation.cli import run
 
 _TMP_ROOT = Path(__file__).resolve().parents[2] / "tmp_tests"
@@ -72,6 +79,71 @@ class ToolsAndIntegrityTest(unittest.TestCase):
         code_v = run(["tools", "verify", "--file", str(sample), "--sha256", expected], deps=deps)
         self.assertEqual(code_v, 0)
         self.assertTrue(json.loads(out_verify.getvalue())["data"]["verified"])
+
+    def test_download_and_install_zip_sha256_y_zipslip(self) -> None:
+        good_zip = self.dir / "good.zip"
+        with zipfile.ZipFile(good_zip, "w") as zf:
+            zf.writestr("gh.txt", "binario-simulado")
+        good_bytes = good_zip.read_bytes()
+        good_hash = hashlib.sha256(good_bytes).hexdigest()
+
+        evil_zip = self.dir / "evil.zip"
+        with zipfile.ZipFile(evil_zip, "w") as zf:
+            zf.writestr("../evil.txt", "malicioso")
+        evil_bytes = evil_zip.read_bytes()
+        evil_hash = hashlib.sha256(evil_bytes).hexdigest()
+
+        class _Handler(BaseHTTPRequestHandler):
+            def do_GET(self) -> None:  # noqa: N802
+                data = evil_bytes if "evil" in self.path else good_bytes
+                self.send_response(200)
+                self.send_header("Content-Length", str(len(data)))
+                self.end_headers()
+                self.wfile.write(data)
+
+            def log_message(self, *args) -> None:
+                pass
+
+        server = ThreadingHTTPServer(("127.0.0.1", 0), _Handler)
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            port = server.server_address[1]
+            root = self.dir / "proj"
+            root.mkdir()
+
+            # 1. Hash incorrecto -> falla y no instala.
+            with self.assertRaises(UsageError):
+                download_and_install(f"http://127.0.0.1:{port}/good.zip", "0" * 64, root, target="binarios")
+            self.assertFalse((root / "binarios" / "gh.txt").exists())
+
+            # 2. ZipSlip -> rechazado antes de extraer.
+            with self.assertRaises(UsageError):
+                download_and_install(f"http://127.0.0.1:{port}/evil.zip", evil_hash, root, target="binarios")
+            self.assertFalse((root / "evil.txt").exists())
+
+            # 3. Hash válido -> descarga, verifica y extrae en binarios/.
+            out = io.StringIO()
+            uc = ProvisionToolUseCase(download_and_install, root)
+            code = run(
+                [
+                    "tools",
+                    "install",
+                    "--url",
+                    f"http://127.0.0.1:{port}/good.zip",
+                    "--sha256",
+                    good_hash,
+                    "--target",
+                    "binarios",
+                ],
+                deps={"provision_tool_use_case": uc, "stdout": out, "stderr": io.StringIO()},
+            )
+            self.assertEqual(code, 0)
+            self.assertTrue((root / "binarios" / "gh.txt").is_file())
+            self.assertTrue(json.loads(out.getvalue())["data"]["verified"])
+        finally:
+            server.shutdown()
+            server.server_close()
 
 
 if __name__ == "__main__":

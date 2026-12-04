@@ -5,9 +5,13 @@ from __future__ import annotations
 import hashlib
 import shutil
 import subprocess
+import tarfile
+import urllib.error
+import urllib.request
+import zipfile
 from pathlib import Path
 
-from github_token_manager.errors import UsageError
+from github_token_manager.errors import NetworkError, UsageError
 
 
 def detect_tool(name: str, extra_paths: list[Path] | None = None) -> dict:
@@ -56,3 +60,74 @@ def verify_sha256(file_path: str | Path, expected_sha256: str) -> dict:
             f"Integridad fallida para {path.name}: SHA-256 no coincide",
         )
     return {"file": str(path), "sha256": actual, "verified": True}
+
+
+def _safe_extract_zip(archive_path: Path, dest_dir: Path) -> None:
+    dest_resolved = dest_dir.resolve()
+    with zipfile.ZipFile(archive_path, "r") as zf:
+        for member in zf.infolist():
+            target = (dest_resolved / member.filename).resolve()
+            if not str(target).startswith(str(dest_resolved)):
+                raise UsageError("CONFIG_ERROR", "Archivo comprimido rechazado por ruta insegura (ZipSlip)")
+        zf.extractall(dest_resolved)
+
+
+def _safe_extract_tar(archive_path: Path, dest_dir: Path) -> None:
+    dest_resolved = dest_dir.resolve()
+    with tarfile.open(archive_path, "r:*") as tf:
+        for member in tf.getmembers():
+            target = (dest_resolved / member.name).resolve()
+            if not str(target).startswith(str(dest_resolved)):
+                raise UsageError("CONFIG_ERROR", "Archivo comprimido rechazado por ruta insegura (TarSlip)")
+        tf.extractall(dest_resolved)
+
+
+def download_and_install(
+    url: str,
+    expected_sha256: str,
+    project_root: Path,
+    target: str = "binarios",
+    filename: str | None = None,
+) -> dict:
+    """Descarga un artefacto, verifica su SHA-256 y lo instala en `binarios/` o `runtime/`."""
+    if target not in ("binarios", "runtime"):
+        raise UsageError("INVALID_ARGUMENT", "El destino debe ser 'binarios' o 'runtime'")
+    if not url.startswith(("https://", "http://127.0.0.1", "http://localhost")):
+        raise UsageError("INVALID_ARGUMENT", "Solo se permiten descargas HTTPS (o localhost en pruebas)")
+
+    downloads_dir = project_root / "datos" / "descargas"
+    downloads_dir.mkdir(parents=True, exist_ok=True)
+    name = filename or Path(url.split("?", 1)[0]).name or "artefacto.bin"
+    staged = downloads_dir / name
+
+    try:
+        request = urllib.request.Request(url, headers={"User-Agent": "github-token-manager/0.1.0"})
+        with urllib.request.urlopen(request, timeout=30) as response:
+            staged.write_bytes(response.read())
+    except (urllib.error.URLError, TimeoutError, OSError) as exc:
+        staged.unlink(missing_ok=True)
+        raise NetworkError(f"No se pudo descargar el artefacto ({type(exc).__name__})")
+
+    try:
+        verified = verify_sha256(staged, expected_sha256)
+    except Exception:
+        staged.unlink(missing_ok=True)
+        raise
+
+    dest_dir = project_root / "binarios" if target == "binarios" else project_root / "runtime" / "python"
+    dest_dir.mkdir(parents=True, exist_ok=True)
+
+    lower = name.lower()
+    if lower.endswith(".zip"):
+        _safe_extract_zip(staged, dest_dir)
+    elif lower.endswith((".tar.gz", ".tgz")):
+        _safe_extract_tar(staged, dest_dir)
+    else:
+        shutil.copy2(staged, dest_dir / name)
+
+    return {
+        "installed_to": str(dest_dir),
+        "artifact": name,
+        "sha256": verified["sha256"],
+        "verified": True,
+    }

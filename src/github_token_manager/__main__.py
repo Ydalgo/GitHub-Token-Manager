@@ -21,6 +21,7 @@ from github_token_manager.application.use_cases import (
     ListInstallationsUseCase,
     LoginUseCase,
     PlatformInfoUseCase,
+    ProvisionToolUseCase,
     RevokeInstallationTokenUseCase,
     StartSessionUseCase,
     ToolsStatusUseCase,
@@ -33,7 +34,7 @@ from github_token_manager.infrastructure.github_api import UrllibGitHubApiClient
 from github_token_manager.infrastructure.platform import PlatformSystemInfoProvider
 from github_token_manager.infrastructure.session_store import FileInstallationTokenCache, FileSessionStore
 from github_token_manager.infrastructure.storage import FileKeyProvider, JsonFileConfigStore
-from github_token_manager.infrastructure.tools import detect_tool, verify_sha256
+from github_token_manager.infrastructure.tools import detect_tool, download_and_install, verify_sha256
 from github_token_manager.presentation.cli import run
 
 
@@ -137,6 +138,10 @@ def main(argv: list[str] | None = None) -> int:
             Path(__file__).resolve().parents[2],
         ),
         "verify_integrity_use_case": VerifyIntegrityUseCase(verify_sha256),
+        "provision_tool_use_case": ProvisionToolUseCase(
+            download_and_install,
+            Path(__file__).resolve().parents[2],
+        ),
         "config_dir": info.config_dir,
     }
     return run(argv, deps=deps)

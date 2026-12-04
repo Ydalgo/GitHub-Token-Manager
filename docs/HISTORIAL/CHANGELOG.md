@@ -2,6 +2,14 @@
 
 Registro cronológico inverso de los cambios relevantes del proyecto. El resumen de cambios se mantiene en el [CHANGELOG.md](../../CHANGELOG.md) de la raíz.
 
+## 2026-12-04 — Aprovisionamiento SHA-256 (`tools install`) y suite de conformidad `gtm/v1`
+
+| Área | Cambio | Estado |
+|---|---|---|
+| Aprovisionamiento | `gtm tools install` con descarga HTTPS, validación SHA-256 y protección ZipSlip/TarSlip | Implementado |
+| Conformidad | `tests/conformity/test_contract_v1.py`: pruebas de caja negra sobre contrato JSON `gtm/v1` | Implementado |
+| Pruebas | Suite completa con 75 pruebas (63 unitarias, 8 integración, 4 conformidad) | En verde |
+
 ## 2026-12-04 — Limpieza de raíz y ampliación del menú (F2 y tools)
 
 | Área | Cambio | Estado |

@@ -617,3 +617,21 @@ class VerifyIntegrityUseCase:
     def execute(self, file_path: str, expected_sha256: str) -> dict:
         result = self._verifier(file_path, expected_sha256)
         return {"schema": "gtm/v1", "ok": True, "data": result}
+
+
+class ProvisionToolUseCase:
+    """Descarga, verifica por SHA-256 e instala en `binarios/` o `runtime/`."""
+
+    def __init__(self, installer, project_root: Path) -> None:
+        self._installer = installer
+        self._root = project_root
+
+    def execute(self, url: str, expected_sha256: str, target: str = "binarios", filename: str | None = None) -> dict:
+        result = self._installer(
+            url=url,
+            expected_sha256=expected_sha256,
+            project_root=self._root,
+            target=target,
+            filename=filename,
+        )
+        return {"schema": "gtm/v1", "ok": True, "data": result}
