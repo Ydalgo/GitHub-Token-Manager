@@ -40,13 +40,14 @@ def _skill_markdown(launcher: str) -> str:
         "---\n\n"
         "# Uso de GitHub Token Manager\n\n"
         "Cuando necesites ejecutar `git push`, `git pull`, `git fetch`, `git clone` o `gh` contra GitHub:\n\n"
-        "1. **No** leas archivos de sesión, `.git/config` ni variables de entorno buscando tokens.\n"
+        "1. **No** pidas tokens al usuario, ni leas archivos de sesión o `.git/config`, ni explores este repositorio.\n"
         f"2. Ejecuta directamente desde la carpeta del proyecto actual:\n   `{launcher} exec -- <comando>`\n"
-        "3. Si devuelve `CONFIG_ERROR` (sin sesión) o `403` (faltan permisos):\n"
-        f"   - Ejecuta `{launcher} start`.\n"
-        "   - Muestra al usuario la URL y el código de dispositivo y espera a que autorice en el navegador.\n"
-        "4. Si un proyecto usa un perfil propio:\n"
-        f"   - Asócialo una sola vez con `{launcher} bind <perfil>` o pasa `--profile <perfil>`.\n"
+        "3. Si devuelve `CONFIG_ERROR` (sin sesión o caducada) o `403` (faltan permisos):\n"
+        f"   - Ejecuta directamente `{launcher} start` (no le pidas al usuario que configure nada).\n"
+        "   - Muestra al usuario únicamente la URL y el código de 8 caracteres y espera a que pulse Autorizar en el navegador.\n"
+        f"   - Tras autorizar, repite `{launcher} exec -- <comando>`.\n"
+        "4. Solo si el usuario pide usar un perfil distinto para un proyecto:\n"
+        f"   - Ejecuta `{launcher} bind <perfil>` en la carpeta del proyecto.\n"
     )
 
 
