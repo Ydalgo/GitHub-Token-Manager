@@ -1,6 +1,6 @@
 # Estrategia de pruebas
 
-> **Estado:** suite en verde con 93 pruebas (81 unitarias, 8 de integración y 4 de conformidad). Verificada en Windows local, en GitHub Actions (`ubuntu-latest` y `windows-latest`) y con pruebas reales de extremo a extremo contra la API de GitHub para el flujo F2 (`app installations`, `app token` acotado, rechazo 403 en otro repositorio y `app revoke`).
+> **Estado:** suite en verde con 96 pruebas (84 unitarias, 8 de integración y 4 de conformidad). Verificada en Windows local, en Linux (Docker `python:3.12-slim`), en GitHub Actions (`ubuntu-latest` y `windows-latest`) y con pruebas reales de extremo a extremo contra la API de GitHub para el flujo F2 (`app installations`, `app token` acotado, rechazo 403 en otro repositorio y `app revoke`).
 
 ## 1. Objetivos
 
@@ -14,7 +14,7 @@
 
 | Tipo | Ámbito | Estado |
 |---|---|---|
-| Unitaria | Modelos de dominio, casos de uso, CLI, firma JWT, configuración, doctor, whoami, init, device flow, `SessionStore`, `git-credential`, `exec`, `start`, `menu`, F2 completo, perfiles, `bind`, integrador de agentes, herramientas SHA-256, empaquetador, seguridad, respaldo local *append-only* (`ADR-0007`) y asistente `setup`/Manifest | 81 en verde |
+| Unitaria | Modelos de dominio, casos de uso, CLI, firma JWT, configuración, doctor, whoami, init, device flow, `SessionStore`, `git-credential`, `exec`, `start`, `menu`, F2 completo, perfiles, `bind`, integrador de agentes, herramientas SHA-256, empaquetador, seguridad, respaldo local *append-only* (`ADR-0007`), asistente `setup`/Manifest y nube cifrada E2EE (`ADR-0008`) | 84 en verde |
 | Integración | Clientes de la API de GitHub y OAuth device flow contra servidor local simulado | 8 en verde |
 | Seguridad | Ausencia de secretos en registros y mensajes | Parcial: cubierta en payloads y errores de las pruebas existentes |
 | Compatibilidad | Ejecución en Windows y Ubuntu | Verificada en Windows local y en GitHub Actions (`ubuntu-latest` + `windows-latest`) |
@@ -78,6 +78,8 @@ Nota: la instalación editable (`python -m pip install -e .`) falló en este ent
 | 2026-12-04 | Windows, GitHub real (autorizado + revocación) | `.\lanzador.cmd exec -- git push --dry-run origin main` + `.\lanzador.cmd app revoke` | `Everything up-to-date` (código 0) y revocación remota confirmada (`revoked: true`) |
 | 2026-12-04 | Windows, Python 3.12.10 | `$env:PYTHONPATH="src"; $env:NO_PROXY="127.0.0.1,localhost"; python -m unittest discover -s tests -v` | 87 pruebas OK (75 unitarias, 8 integración, 4 conformidad); código 0 |
 | 2026-12-04 | Windows, Python 3.12.10 | `$env:PYTHONPATH="src"; $env:NO_PROXY="127.0.0.1,localhost"; python -m unittest discover -s tests -v` | 93 pruebas OK (81 unitarias, 8 integración, 4 conformidad); código 0 (`ADR-0007` + mejoras 1–6) |
+| 2026-12-04 | Linux (Docker `python:3.12-slim` + `git`) | `PYTHONPATH=src python -m unittest discover -s tests -v` | 93 pruebas ejecutadas en 8.876s: 92 OK, 1 skipped (validación DPAPI exclusiva de Windows) |
+| 2026-12-04 | Windows, Python 3.12.10 | `$env:PYTHONPATH="src"; $env:NO_PROXY="127.0.0.1,localhost"; python -m unittest discover -s tests -v` | 96 pruebas OK (84 unitarias, 8 integración, 4 conformidad) tras `ADR-0008` y auditoría de seguridad |
 
 Interpretación: F0 y F1 (más diagnóstico) están en verde con datos simulados o claves de prueba. `doctor --network` contacta con la API real de GitHub; con la clave de prueba obtiene un 404 esperado porque no corresponde a ninguna app real, pero confirma que la conexión funciona.
 

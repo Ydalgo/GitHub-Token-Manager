@@ -6,4 +6,4 @@ Cada propuesta pendiente se documenta con la [plantilla de ficha de idea](../../
 
 ## Listado
 
-- [IDEA-002: Respaldo remoto cifrado en almacenamiento en la nube](IDEA-002-respaldo-remoto-nube-cifrado.md)
+*(Sin ideas pendientes en este momento.)*

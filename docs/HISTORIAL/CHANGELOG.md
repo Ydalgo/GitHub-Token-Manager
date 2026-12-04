@@ -10,6 +10,15 @@ Registro cronológico inverso de los cambios relevantes del proyecto. El resumen
 | Mejoras 1–6 | Integración `gtm backup` en `agent_integrator.py` y `SKILL.md`; asistente `gtm setup` + App Manifest (`app_manifest.py`, opción 14 en menú); confirmación `--confirm-destructive` para `gh * delete`; cuota `max_size_mb` y `free_disk_bytes`; hooks `install-hooks`/`uninstall-hooks`; y [ADR-0008](../DECISIONES/ADR-0008-respaldo-remoto-nube-cifrado.md) + puerto `CloudBackupProvider` | Implementado / Propuesto (ADR-0008) |
 | Ideas futuras | Registrada [IDEA-002](../IDEAS/PENDIENTES/IDEA-002-respaldo-remoto-nube-cifrado.md) para replicación cifrada en nube (Google Drive, AWS S3, OneDrive) | Registrado |
 
+## 2026-12-04 — Empaquetado portable, auditoría ampliada y ADR-0008 (nube cifrada E2EE)
+
+| Área | Cambio | Estado |
+|---|---|---|
+| Runtime y empaquetado | `herramientas/preparar_runtime.py`, paquete portable `compilaciones/github-token-manager-v0.1.0.zip` + `.sha256` y arranque verificado | Implementado |
+| Seguridad | Auditoría ampliada en `tests/unit/test_security.py` (sin secretos en `backup`/`setup`/`manifest` y bloqueo de path traversal) | Verificado |
+| Nube cifrada (`ADR-0008`) | `cloud_crypto.py` (AES-256-GCM + DPAPI/`0600`), `cloud_providers.py` (`folder` y `rclone`), `CloudBackupUseCase`, `gtm backup cloud *` y `tests/unit/test_cloud_backup.py`; movida [IDEA-002](../IDEAS/IMPLEMENTADAS/IDEA-002-respaldo-remoto-nube-cifrado.md) a `IMPLEMENTADAS/` | Implementado |
+| Pruebas | Suite completa en Windows: **96 pruebas en verde** (84 unitarias, 8 integración, 4 conformidad) | En verde |
+
 ## 2026-12-04 — Verificación real de F2 (aislamiento y revocación) e IDEA-001
 
 | Área | Cambio | Estado |

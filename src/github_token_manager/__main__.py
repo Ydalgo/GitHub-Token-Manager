@@ -16,6 +16,7 @@ from github_token_manager.application.use_cases import (
     AgentIntegrationUseCase,
     AppVerifyUseCase,
     BackupUseCase,
+    CloudBackupUseCase,
     CreateInstallationTokenUseCase,
     DoctorUseCase,
     ExecWithSessionUseCase,
@@ -39,6 +40,12 @@ from github_token_manager.infrastructure.agent_integrator import (
 )
 from github_token_manager.infrastructure.app_manifest import run_manifest_wizard
 from github_token_manager.infrastructure.backup_store import GitBackupManager
+from github_token_manager.infrastructure.cloud_crypto import CloudKeyStore, decrypt_file, encrypt_file
+from github_token_manager.infrastructure.cloud_providers import (
+    CloudConfigStore,
+    LocalSyncFolderCloudProvider,
+    RcloneCloudProvider,
+)
 from github_token_manager.infrastructure.oauth import GitHubOAuthDeviceFlow
 from github_token_manager.infrastructure.clock import SystemClock
 from github_token_manager.infrastructure.github_api import UrllibGitHubApiClient
@@ -110,6 +117,22 @@ def main(argv: list[str] | None = None) -> int:
         git_bin=git_bin,
     )
 
+    def _cloud_provider_factory(provider: str, target: str):
+        if provider == "folder" or Path(target).exists() or (len(target) > 1 and target[1] == ":"):
+            return LocalSyncFolderCloudProvider(target, label=provider)
+        rclone_info = detect_tool("rclone", [project_root / "binarios" / "rclone.exe", project_root / "binarios" / "rclone"])
+        rclone_bin = rclone_info.get("path") or "rclone"
+        return RcloneCloudProvider(target, rclone_bin=rclone_bin, label=provider)
+
+    cloud_backup_uc = CloudBackupUseCase(
+        key_store=CloudKeyStore(info.data_dir, profile=profile),
+        config_store=CloudConfigStore(info.config_dir, profile=profile),
+        provider_factory=_cloud_provider_factory,
+        encrypt_fn=encrypt_file,
+        decrypt_fn=decrypt_file,
+        git_bin=git_bin,
+    )
+
     whoami_use_case = WhoAmIUseCase(github_api=UrllibGitHubApiClient())
     login_use_case = LoginUseCase(
         oauth=GitHubOAuthDeviceFlow(),
@@ -166,6 +189,7 @@ def main(argv: list[str] | None = None) -> int:
         "git_credential_use_case": GitCredentialUseCase(session_store),
         "exec_use_case": ExecWithSessionUseCase(session_store, backup_manager=backup_manager),
         "backup_use_case": BackupUseCase(backup_manager, session_store=session_store),
+        "cloud_backup_use_case": cloud_backup_uc,
         "setup_use_case": SetupUseCase(
             config_dir=info.config_dir,
             profile=profile,

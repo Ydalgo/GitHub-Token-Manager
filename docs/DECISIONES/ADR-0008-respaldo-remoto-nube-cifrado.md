@@ -1,6 +1,6 @@
 # ADR-0008: Respaldo remoto cifrado en la nube (Google Drive, AWS S3, OneDrive)
 
-> **Estado:** Propuesto
+> **Estado:** Aprobado e implementado
 > **Fecha:** 2026-12-04
 > **Ámbito:** `application/ports.py` (`CloudBackupProvider`), `infrastructure/` (conectores futuros), seguridad criptográfica
 

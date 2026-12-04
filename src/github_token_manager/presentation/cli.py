@@ -250,6 +250,31 @@ def build_parser() -> argparse.ArgumentParser:
     p_bkp_restore.add_argument("--repo-dir", help="Carpeta del repositorio (por defecto la actual)")
     p_bkp_restore.set_defaults(func=_run_backup_restore)
 
+    p_bkp_cloud = bkp_sub.add_parser("cloud", help="Respaldo remoto cifrado E2EE en la nube (ADR-0008)")
+    cloud_sub = p_bkp_cloud.add_subparsers(dest="cloud_command", required=True)
+
+    p_c_key = cloud_sub.add_parser("init-key", help="Genera o guarda la clave maestra de cifrado del perfil")
+    p_c_key.add_argument("--passphrase", help="Frase de cifrado opcional (minimo 16 caracteres)")
+    p_c_key.set_defaults(func=_run_cloud_init_key)
+
+    p_c_cfg = cloud_sub.add_parser("configure", help="Configura proveedor y destino remoto en nube")
+    p_c_cfg.add_argument("--provider", required=True, choices=["folder", "gdrive", "onedrive", "s3", "rclone"])
+    p_c_cfg.add_argument("--target", required=True, help="Carpeta sincronizada o remoto rclone (ej. s3:mi-bucket)")
+    p_c_cfg.set_defaults(func=_run_cloud_configure)
+
+    p_c_push = cloud_sub.add_parser("push", help="Empaqueta, cifra (AES-256-GCM) y sube instantanea a la nube")
+    p_c_push.add_argument("--repo-dir", help="Carpeta del repositorio (por defecto la actual)")
+    p_c_push.set_defaults(func=_run_cloud_push)
+
+    p_c_list = cloud_sub.add_parser("list", help="Lista paquetes cifrados disponibles en la nube")
+    p_c_list.add_argument("--prefix", default="", help="Prefijo opcional")
+    p_c_list.set_defaults(func=_run_cloud_list)
+
+    p_c_res = cloud_sub.add_parser("restore", help="Descarga, descifra y restaura un paquete desde la nube")
+    p_c_res.add_argument("--remote-key", required=True, help="Clave remota del paquete .gtmenc")
+    p_c_res.add_argument("--target", required=True, help="Directorio destino limpio donde restaurar")
+    p_c_res.set_defaults(func=_run_cloud_restore)
+
     p_setup = sub.add_parser("setup", help="Asistente guiado de primera configuracion (GitHub App y copias)")
     p_setup.add_argument("--manifest", action="store_true", help="Crea la GitHub App con 1 clic en el navegador")
     p_setup.add_argument("--name", default="gtm-proyecto", help="Nombre de la GitHub App a crear")
@@ -558,6 +583,26 @@ def _run_backup_install_hooks(args: argparse.Namespace, deps: dict) -> int:
 
 def _run_backup_uninstall_hooks(args: argparse.Namespace, deps: dict) -> int:
     return _emit_json(deps["backup_use_case"].uninstall_hooks(repo_dir=getattr(args, "repo_dir", None)))
+
+
+def _run_cloud_init_key(args: argparse.Namespace, deps: dict) -> int:
+    return _emit_json(deps["cloud_backup_use_case"].init_key(passphrase=getattr(args, "passphrase", None)))
+
+
+def _run_cloud_configure(args: argparse.Namespace, deps: dict) -> int:
+    return _emit_json(deps["cloud_backup_use_case"].configure(args.provider, args.target))
+
+
+def _run_cloud_push(args: argparse.Namespace, deps: dict) -> int:
+    return _emit_json(deps["cloud_backup_use_case"].push_snapshot(repo_dir=getattr(args, "repo_dir", None)))
+
+
+def _run_cloud_list(args: argparse.Namespace, deps: dict) -> int:
+    return _emit_json(deps["cloud_backup_use_case"].list_remote(prefix=getattr(args, "prefix", "")))
+
+
+def _run_cloud_restore(args: argparse.Namespace, deps: dict) -> int:
+    return _emit_json(deps["cloud_backup_use_case"].restore_remote(args.remote_key, args.target))
 
 
 def _run_backup_list(args: argparse.Namespace, deps: dict) -> int:

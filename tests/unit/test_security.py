@@ -333,6 +333,37 @@ class SecurityAndF2Test(unittest.TestCase):
             raw = (self.dir / "app_token_cache.dat").read_bytes()
             self.assertNotIn(b"ghs_SECRETO_EN_CACHE", raw)
 
+    def test_auditoria_backup_setup_sin_secretos_ni_traversal(self) -> None:
+        from github_token_manager.application.use_cases import BackupUseCase
+        from github_token_manager.infrastructure.app_manifest import save_manifest_credentials
+        from github_token_manager.infrastructure.backup_store import GitBackupManager
+        import subprocess
+
+        # 1. save_manifest_credentials no devuelve la clave PEM en el payload
+        pem_secret = "-----BEGIN PRIVATE KEY-----\nSECRETO_MANIFEST_PEM\n-----END PRIVATE KEY-----"
+        saved = save_manifest_credentials({"id": 777, "slug": "sec-app", "pem": pem_secret}, self.dir, profile="sec")
+        self.assertNotIn("SECRETO_MANIFEST_PEM", json.dumps(saved))
+
+        # 2. BackupUseCase.status / stats / restore no filtran tokens de sesión en JSON
+        repo = self.dir / "repo"
+        repo.mkdir()
+        subprocess.run(["git", "init", "-b", "main"], cwd=repo, capture_output=True, check=True)
+        subprocess.run(["git", "config", "user.name", "Sec"], cwd=repo, capture_output=True, check=True)
+        subprocess.run(["git", "config", "user.email", "sec@example.com"], cwd=repo, capture_output=True, check=True)
+        (repo / "ok.txt").write_text("hola\n", encoding="utf-8")
+        subprocess.run(["git", "add", "."], cwd=repo, capture_output=True, check=True)
+        subprocess.run(["git", "commit", "-m", "init"], cwd=repo, capture_output=True, check=True)
+
+        mgr = GitBackupManager(self.dir / "datos", self.dir / "cfg", profile="sec")
+        snap = mgr.ensure_backup_before_destructive(str(repo), "audit")["snapshot_id"]
+        uc = BackupUseCase(mgr, session_store=_MemorySessionStore("gho_TOKEN_ULTRA_SECRETO"))
+        out = json.dumps({"status": uc.status(str(repo)), "stats": uc.stats(str(repo))})
+        self.assertNotIn("gho_TOKEN_ULTRA_SECRETO", out)
+
+        # 3. restore_snapshot rechaza rutas con path traversal
+        with self.assertRaises(UsageError):
+            mgr.restore_snapshot(snap, path="../../etc/passwd", target_dir=str(self.dir / "out"), repo_dir=str(repo))
+
 
 if __name__ == "__main__":
     unittest.main()

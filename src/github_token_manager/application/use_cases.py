@@ -894,3 +894,108 @@ class SetupUseCase:
                 "backup_config": backup_result,
             },
         }
+
+
+class CloudBackupUseCase:
+    """Orquesta copias remotas cifradas en la nube E2EE (ADR-0008)."""
+
+    def __init__(
+        self,
+        key_store,
+        config_store,
+        provider_factory,
+        encrypt_fn,
+        decrypt_fn,
+        git_bin: str = "git",
+    ) -> None:
+        self._key_store = key_store
+        self._config_store = config_store
+        self._provider_factory = provider_factory
+        self._encrypt = encrypt_fn
+        self._decrypt = decrypt_fn
+        self._git_bin = git_bin
+
+    def init_key(self, passphrase: str | None = None) -> dict:
+        if passphrase is not None:
+            data = self._key_store.save_secret(passphrase.encode("utf-8"))
+        else:
+            data = self._key_store.generate_if_missing()
+        return {"schema": "gtm/v1", "ok": True, "data": data}
+
+    def configure(self, provider: str, target: str) -> dict:
+        return {"schema": "gtm/v1", "ok": True, "data": self._config_store.save(provider, target)}
+
+    def _active_provider(self):
+        cfg = self._config_store.load()
+        if not cfg:
+            raise UsageError("CONFIG_ERROR", "Configura primero el destino cloud con 'gtm backup cloud configure'")
+        return self._provider_factory(cfg["provider"], cfg["target"])
+
+    def _active_secret(self) -> bytes:
+        secret = self._key_store.load_secret()
+        if not secret:
+            raise UsageError("CONFIG_ERROR", "Falta la clave de cifrado cloud; ejecuta 'gtm backup cloud init-key'")
+        return secret
+
+    def push_snapshot(self, repo_dir: str | None = None) -> dict:
+        import tempfile
+
+        secret = self._active_secret()
+        provider = self._active_provider()
+        repo = Path(repo_dir or os.getcwd()).resolve()
+        top = subprocess.run([self._git_bin, "rev-parse", "--show-toplevel"], cwd=repo, capture_output=True, text=True)
+        if top.returncode == 0 and top.stdout.strip():
+            repo = Path(top.stdout.strip()).resolve()
+        stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+        remote_key = f"{repo.name}/{stamp}.gtmenc"
+
+        with tempfile.TemporaryDirectory(prefix="gtm_cloud_") as tmp:
+            bnd = Path(tmp) / "repo.bundle"
+            enc = Path(tmp) / "repo.gtmenc"
+            p = subprocess.run(
+                [self._git_bin, "bundle", "create", str(bnd), "--all"],
+                cwd=repo,
+                capture_output=True,
+                text=True,
+            )
+            if p.returncode != 0:
+                raise UsageError("CONFIG_ERROR", f"No se pudo empaquetar el repositorio '{repo}': {p.stderr.strip()}")
+            enc_info = self._encrypt(bnd, enc, secret)
+            up_info = provider.upload_encrypted_bundle(str(enc), remote_key)
+            return {
+                "schema": "gtm/v1",
+                "ok": True,
+                "data": {**up_info, "encrypted_sha256": enc_info["sha256"]},
+            }
+
+    def list_remote(self, prefix: str = "") -> dict:
+        provider = self._active_provider()
+        items = provider.list_remote_bundles(prefix=prefix)
+        return {
+            "schema": "gtm/v1",
+            "ok": True,
+            "data": {"provider": provider.provider_name(), "bundles": items, "count": len(items)},
+        }
+
+    def restore_remote(self, remote_key: str, target_dir: str) -> dict:
+        import tempfile
+
+        secret = self._active_secret()
+        provider = self._active_provider()
+        dest = Path(target_dir).resolve()
+        if dest.exists() and any(dest.iterdir()):
+            raise UsageError("INVALID_ARGUMENT", f"El directorio destino '{dest}' ya existe y no está vacío")
+        with tempfile.TemporaryDirectory(prefix="gtm_cloud_res_") as tmp:
+            enc = Path(tmp) / "dl.gtmenc"
+            bnd = Path(tmp) / "dl.bundle"
+            provider.download_encrypted_bundle(remote_key, str(enc))
+            self._decrypt(enc, bnd, secret)
+            dest.mkdir(parents=True, exist_ok=True)
+            p = subprocess.run([self._git_bin, "clone", str(bnd), str(dest)], capture_output=True, text=True)
+            if p.returncode != 0:
+                raise UsageError("CONFIG_ERROR", f"No se pudo restaurar el bundle descifrado: {p.stderr.strip()}")
+            return {
+                "schema": "gtm/v1",
+                "ok": True,
+                "data": {"restored": True, "remote_key": remote_key, "target_dir": str(dest)},
+            }
