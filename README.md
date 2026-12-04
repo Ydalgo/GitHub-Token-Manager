@@ -72,7 +72,7 @@ Este proyecto centraliza esas operaciones y ofrece una solución reutilizable, i
 
 ## 4. Seguridad
 
-- Almacenamiento cifrado con **Windows DPAPI** (`CryptProtectData` / `CryptUnprotectData`) y archivos con permisos `0600` en POSIX, siempre fuera del repositorio.
+- Almacenamiento cifrado con **Windows DPAPI** (`CryptProtectData` / `CryptUnprotectData`) y archivos con permisos `0600` en POSIX, siempre fuera del repositorio, con **caducidad local automática de 1 hora** (`GTM_SESSION_TTL`, `3600 s` por defecto).
 - Ningún secreto (tokens, JWT ni claves `.pem`) se imprime en `stdout`, `stderr`, payloads JSON ni mensajes de error.
 - Principio de mínimo privilegio en tokens de instalación por repositorio y permiso.
 - Inyección de `GIT_CONFIG_*` restringida exclusivamente a invocaciones de `git`.
@@ -130,7 +130,8 @@ Consulta el archivo [LICENSE](LICENSE) para conocer los términos completos.
 | Conector `exec`, `git-credential` y menú interactivo | Implementado |
 | Verificación SHA-256 y aprovisionamiento seguro (`tools`) | Implementado |
 | CI multiplataforma (`ubuntu-latest` y `windows-latest`) | Configurado (`.github/workflows/ci.yml`) |
-| Pruebas automatizadas | **75 en verde** (63 unitarias, 8 integración, 4 conformidad) |
+| Compatibilidad con Git local (comprobación de instalación, descarga opcional, instalación opcional y configuración opcional) | En roadmap |
+| Pruebas automatizadas | **81 en verde** (69 unitarias, 8 integración, 4 conformidad) |
 
 ---
 

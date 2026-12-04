@@ -215,7 +215,8 @@ La decisión de lenguaje y runtime está aprobada en el ADR-0002. El empaquetado
 | Instalación opcional de GitHub CLI | Pendiente de diseño | ADR-0002, sección 4.5 |
 | Suite de conformidad para la migración a Rust | Pendiente | ADR-0002, sección 8.2 |
 | Mecanismo de almacenamiento seguro | Pendiente | `docs/DECISIONES/` |
-| Entrega de credenciales a herramientas externas | Pendiente | `README.md`, sección 3 |
+| Entrega de credenciales a herramientas externas | Implementada (`exec`, `git-credential`, `integrate`) | `README.md`, sección 3 |
+| Compatibilidad con Git local (comprobación de instalación, descarga opcional, instalación opcional y configuración opcional) | Pendiente (en roadmap) | `README.md`, sección 9 |
 | Política de registros y diagnóstico | Pendiente | Sección 7 de este documento |
 | Interfaz de usuario | Pendiente | Sección 5 de este documento |
 | Suite de pruebas | 28 pruebas en verde (unitarias e integración) | [Estrategia de pruebas](PRUEBAS/estrategia_pruebas.md) |

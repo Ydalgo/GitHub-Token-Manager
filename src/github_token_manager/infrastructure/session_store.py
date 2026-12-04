@@ -14,6 +14,7 @@ import ctypes.wintypes
 import json
 import os
 import re
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from github_token_manager.application.ports import SessionStore
@@ -93,21 +94,30 @@ def _dpapi_unprotect(cipher: bytes) -> bytes:
 
 
 class FileSessionStore(SessionStore):
-    """Persiste el token de sesión en `session.dat` (o `session_<perfil>.dat`) dentro de `data_dir`."""
+    """Persiste el token de sesión en `session.dat` (o `session_<perfil>.dat`) con TTL local."""
 
     DEFAULT_FILENAME = "session.dat"
+    DEFAULT_TTL_SECONDS = 3600
 
-    def __init__(self, data_dir: str, profile: str = "default") -> None:
+    def __init__(self, data_dir: str, profile: str = "default", ttl_seconds: int | None = None) -> None:
         self._data_dir = Path(data_dir)
         self._profile = normalize_profile(profile)
         filename = self.DEFAULT_FILENAME if self._profile == "default" else f"session_{self._profile}.dat"
         self._file_path = self._data_dir / filename
+        if ttl_seconds is not None:
+            self._ttl_seconds = int(ttl_seconds)
+        else:
+            try:
+                self._ttl_seconds = int(os.environ.get("GTM_SESSION_TTL", str(self.DEFAULT_TTL_SECONDS)))
+            except ValueError:
+                self._ttl_seconds = self.DEFAULT_TTL_SECONDS
 
     def save(self, token: str) -> None:
         if not token:
             raise UsageError("CONFIG_ERROR", "El token de sesión no puede estar vacío")
         self._data_dir.mkdir(parents=True, exist_ok=True)
-        raw = token.encode("utf-8")
+        expires_at = (datetime.now(timezone.utc) + timedelta(seconds=self._ttl_seconds)).isoformat()
+        raw = json.dumps({"token": token, "expires_at": expires_at}, ensure_ascii=False).encode("utf-8")
         if os.name == "nt":
             payload = base64.b64encode(_dpapi_protect(raw))
             self._file_path.write_bytes(payload)
@@ -141,13 +151,34 @@ class FileSessionStore(SessionStore):
         else:
             raw = content
         try:
-            token = raw.decode("utf-8").strip()
+            decoded = raw.decode("utf-8").strip()
         except UnicodeDecodeError:
             raise UsageError(
                 "CONFIG_ERROR",
                 "La sesión guardada no es válida; vuelve a ejecutar 'gtm login'",
             )
-        return token or None
+        if not decoded:
+            return None
+        if decoded.startswith("{"):
+            try:
+                obj = json.loads(decoded)
+            except ValueError:
+                raise UsageError("CONFIG_ERROR", "La sesión guardada está dañada; vuelve a ejecutar 'gtm login'")
+            exp_raw = obj.get("expires_at")
+            if exp_raw:
+                try:
+                    exp_dt = datetime.fromisoformat(str(exp_raw).replace("Z", "+00:00"))
+                    if exp_dt.tzinfo is None:
+                        exp_dt = exp_dt.replace(tzinfo=timezone.utc)
+                    if datetime.now(timezone.utc) >= exp_dt:
+                        self.clear()
+                        return None
+                except ValueError:
+                    self.clear()
+                    return None
+            token = obj.get("token")
+            return str(token).strip() if token else None
+        return decoded
 
     def clear(self) -> None:
         self._file_path.unlink(missing_ok=True)

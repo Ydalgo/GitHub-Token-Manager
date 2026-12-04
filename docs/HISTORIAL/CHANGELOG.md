@@ -2,6 +2,14 @@
 
 Registro cronológico inverso de los cambios relevantes del proyecto. El resumen de cambios se mantiene en el [CHANGELOG.md](../../CHANGELOG.md) de la raíz.
 
+## 2026-12-04 — Caducidad local de sesión (TTL 1 hora) y roadmap Git local
+
+| Área | Cambio | Estado |
+|---|---|---|
+| Seguridad | `FileSessionStore`: TTL local de 3600 s (1 hora, `GTM_SESSION_TTL`) con limpieza automática al caducar | Implementado |
+| Roadmap | Añadida compatibilidad con Git local (comprobación, descarga/instalación/configuración opcional) en `README.md` y `ARQUITECTURA.md` | Documentado |
+| Pruebas | Suite completa con 81 pruebas (69 unitarias, 8 integración, 4 conformidad) | En verde |
+
 ## 2026-12-04 — Integrador multi-agente (`gtm integrate` y opción 11 del menú)
 
 | Área | Cambio | Estado |

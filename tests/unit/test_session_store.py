@@ -74,6 +74,14 @@ class FileSessionStoreTest(unittest.TestCase):
         with self.assertRaises(UsageError):
             self.store.save("")
 
+    def test_sesion_caduca_tras_ttl_y_se_limpia(self) -> None:
+        expired_store = FileSessionStore(str(self.dir), ttl_seconds=-1)
+        expired_store.save("tok-caducado")
+        session_file = self.dir / FileSessionStore.DEFAULT_FILENAME
+        self.assertTrue(session_file.is_file())
+        self.assertIsNone(expired_store.load())
+        self.assertFalse(session_file.exists())
+
     def test_sesion_corrupta_falla_sin_filtrar_contenido(self) -> None:
         if os.name != "nt":
             self.skipTest("Validación específica de blob DPAPI en Windows")
