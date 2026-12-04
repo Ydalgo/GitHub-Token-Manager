@@ -169,7 +169,19 @@ pub fn dpapi_or_plain_unprotect(path: &Path) -> Result<Vec<u8>, String> {
     let raw = fs::read(path).map_err(|e| format!("No se pudo leer archivo de sesión: {}", e))?;
     #[cfg(windows)]
     {
-        win_dpapi::unprotect(&raw)
+        match win_dpapi::unprotect(&raw) {
+            Ok(plain) => Ok(plain),
+            Err(orig_err) => {
+                if let Ok(text) = std::str::from_utf8(&raw) {
+                    if let Ok(decoded) = crate::crypto::base64_decode(text.trim()) {
+                        if let Ok(plain) = win_dpapi::unprotect(&decoded) {
+                            return Ok(plain);
+                        }
+                    }
+                }
+                Err(orig_err)
+            }
+        }
     }
     #[cfg(not(windows))]
     {
@@ -224,6 +236,22 @@ impl SessionStore {
         let text = String::from_utf8(plain_bytes).map_err(|_| "Sesión corrupta (UTF-8 inválido)".to_string())?;
         let trimmed = text.trim();
         if trimmed.starts_with('{') {
+            if let Ok(val) = serde_json::from_str::<serde_json::Value>(trimmed) {
+                let tok = val
+                    .get("token")
+                    .and_then(|v| v.as_str())
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .ok_or_else(|| "Sesión JSON sin campo 'token'".to_string())?
+                    .to_string();
+                if let Some(saved_at) = val.get("saved_at").and_then(|v| v.as_u64()) {
+                    if unix_now().saturating_sub(saved_at) >= session_ttl_secs() {
+                        let _ = fs::remove_file(&self.path);
+                        return Ok(None);
+                    }
+                }
+                return Ok(Some(tok));
+            }
             let tok = extract_json_str(trimmed, "token")
                 .ok_or_else(|| "Sesión JSON sin campo 'token'".to_string())?;
             if let Some(saved_at) = extract_json_u64(trimmed, "saved_at") {
