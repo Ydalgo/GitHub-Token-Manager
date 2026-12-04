@@ -19,7 +19,7 @@ Migrar progresivamente la CLI de **GitHub Token Manager** a un único ejecutable
 
 ```mermaid
 flowchart LR
-    R0["R0: Esqueleto y gtm/v1 (Completada)"] --> R1["R1: DPAPI, Perfiles y Exec"]
+    R0["R0: Esqueleto y gtm/v1 (Completada)"] --> R1["R1: DPAPI, Perfiles y Exec (Completada)"]
     R1 --> R2["R2: RS256, TLS rustls y GitHub API"]
     R2 --> R3["R3: Respaldo local y Nube E2EE"]
     R3 --> R4["R4: Broker, Menu, Firma y Merge a main"]
@@ -30,7 +30,7 @@ flowchart LR
 - Subcomandos: `platform`, `tools status`, `tools verify` (SHA-256 FIPS 180-4 en tiempo constante) y `exec` con reglas anti-*prompt injection* (`git`/`gh` allowlist y bloqueo de ramas protegidas).
 - Pruebas unitarias en `cargo test` y prueba de conformidad sobre el `.exe` en `tests/conformity/test_contract_v1.py`.
 
-### Fase R1 — Custodia local, DPAPI nativo, perfiles y `exec` completo
+### Fase R1 — Custodia local, DPAPI nativo, perfiles y `exec` completo *(Completada)*
 - **Almacenamiento seguro:** implementar DPAPI (`CryptProtectData` / `CryptUnprotectData` vía FFI `crypt32.dll`) en Windows y permisos `0600` en Linux para `session*.dat`, `app_token_cache*.dat`, `cloud_key*.dat` y `cloud_creds*.dat`.
 - **Perfiles y enlaces:** `--profile`, `GTM_PROFILE`, `bind`, `unbind`, `bindings` y rutas personalizables (`--data-dir`, `--config-dir`).
 - **Ejecución autenticada:** `logout`, `git-credential` (`get`/`store`/`erase`) y `exec` con inyección en memoria de `GITHUB_TOKEN`, `GH_TOKEN` y `GIT_CONFIG_*` (solo para `git`), más `--revoke-after`.
