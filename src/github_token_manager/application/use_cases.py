@@ -289,3 +289,25 @@ class ListInstallationsUseCase:
             "ok": True,
             "data": {"installations": installations, "total": len(installations)},
         }
+
+
+class GitCredentialUseCase:
+    """Provee credenciales de GitHub a `git` mediante el protocolo credential helper."""
+
+    def __init__(self, session_store: SessionStore) -> None:
+        self._session_store = session_store
+
+    def execute(self, action: str, attrs: dict[str, str]) -> dict[str, str] | None:
+        if action != "get":
+            return None
+        if attrs.get("protocol") != "https" or attrs.get("host") != "github.com":
+            return None
+        token = self._session_store.load()
+        if not token:
+            return None
+        return {
+            "protocol": "https",
+            "host": "github.com",
+            "username": "x-access-token",
+            "password": token,
+        }

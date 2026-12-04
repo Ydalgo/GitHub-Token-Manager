@@ -1,6 +1,6 @@
 # Estrategia de pruebas
 
-> **Estado:** suite en verde con 58 pruebas (50 unitarias y 8 de integración). Seguridad, compatibilidad ampliada y conformidad pendientes.
+> **Estado:** suite en verde con 59 pruebas (51 unitarias y 8 de integración). Seguridad, compatibilidad ampliada y conformidad pendientes.
 
 ## 1. Objetivos
 
@@ -14,7 +14,7 @@
 
 | Tipo | Ámbito | Estado |
 |---|---|---|
-| Unitaria | Modelos de dominio, casos de uso, CLI, firma JWT, configuración, doctor, whoami, init, device flow, `SessionStore` y regla de arquitectura | 50 en verde |
+| Unitaria | Modelos de dominio, casos de uso, CLI, firma JWT, configuración, doctor, whoami, init, device flow, `SessionStore`, `git-credential` y regla de arquitectura | 51 en verde |
 | Integración | Clientes de la API de GitHub y OAuth device flow contra servidor local simulado | 8 en verde |
 | Seguridad | Ausencia de secretos en registros y mensajes | Parcial: cubierta en payloads y errores de las pruebas existentes |
 | Compatibilidad | Ejecución en Windows y Ubuntu | Windows verificada en desarrollo; Ubuntu pendiente |
@@ -65,7 +65,7 @@ Nota: la instalación editable (`python -m pip install -e .`) falló en este ent
 | 2026-12-03 | Windows, Python 3.12.10 | `.\gtm.ps1 doctor` (sin config) | Diagnóstico: fallo en configuración, con `next_step`; código 1 |
 | 2026-12-03 | Windows, Python 3.12.10 | `.\gtm.ps1 doctor --config <config> --network` (clave de prueba) | Config ✓, clave ✓, firma ✓; GitHub real responde, se reporta el resultado |
 | 2026-12-04 | Windows, Python 3.12.10 | `$env:PYTHONPATH="src"; $env:NO_PROXY="127.0.0.1,localhost"; python -m unittest discover -s tests -v` | 50 pruebas OK (42 unitarias, 8 integración); código 0 |
-| 2026-12-04 | Windows, Python 3.12.10 | `$env:PYTHONPATH="src"; $env:NO_PROXY="127.0.0.1,localhost"; python -m unittest discover -s tests -v` | 58 pruebas OK (50 unitarias, 8 integración); código 0 |
+| 2026-12-04 | Windows, Python 3.12.10 | `$env:PYTHONPATH="src"; $env:NO_PROXY="127.0.0.1,localhost"; python -m unittest discover -s tests -v` | 59 pruebas OK (51 unitarias, 8 integración); código 0 |
 
 Interpretación: F0 y F1 (más diagnóstico) están en verde con datos simulados o claves de prueba. `doctor --network` contacta con la API real de GitHub; con la clave de prueba obtiene un 404 esperado porque no corresponde a ninguna app real, pero confirma que la conexión funciona.
 

@@ -10,7 +10,7 @@ import unittest
 from pathlib import Path
 from uuid import uuid4
 
-from github_token_manager.application.use_cases import WhoAmIUseCase
+from github_token_manager.application.use_cases import GitCredentialUseCase, WhoAmIUseCase
 from github_token_manager.errors import UsageError
 from github_token_manager.infrastructure.session_store import FileSessionStore
 from github_token_manager.presentation.cli import run
@@ -99,6 +99,32 @@ class CliSessionIntegrationTest(unittest.TestCase):
         self.assertEqual(code_logout, 0)
         self.assertTrue(json.loads(out_logout.getvalue())["data"]["logged_out"])
         self.assertIsNone(store.load())
+
+    def test_git_credential_get_devuelve_token_y_store_ignora(self) -> None:
+        store = _MemorySessionStore("tok-git-123")
+        out = io.StringIO()
+        deps = {
+            "git_credential_use_case": GitCredentialUseCase(store),
+            "stdin": io.StringIO("protocol=https\nhost=github.com\n\n"),
+            "stdout": out,
+            "stderr": io.StringIO(),
+        }
+        code = run(["git-credential", "get"], deps=deps)
+        self.assertEqual(code, 0)
+        self.assertIn("username=x-access-token\n", out.getvalue())
+        self.assertIn("password=tok-git-123\n", out.getvalue())
+
+        out_other = io.StringIO()
+        deps["stdin"] = io.StringIO("protocol=https\nhost=gitlab.com\n\n")
+        deps["stdout"] = out_other
+        self.assertEqual(run(["git-credential", "get"], deps=deps), 0)
+        self.assertEqual(out_other.getvalue(), "")
+
+        out_store = io.StringIO()
+        deps["stdin"] = io.StringIO("protocol=https\nhost=github.com\n\n")
+        deps["stdout"] = out_store
+        self.assertEqual(run(["git-credential", "store"], deps=deps), 0)
+        self.assertEqual(out_store.getvalue(), "")
 
 
 if __name__ == "__main__":

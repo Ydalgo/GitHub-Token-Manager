@@ -8,8 +8,8 @@ Registro cronológico inverso de los cambios relevantes del proyecto. El resumen
 |---|---|---|
 | Puerto | `application/ports.py`: añadido puerto `SessionStore` (`save`, `load`, `clear`) | Implementado |
 | Infraestructura | `infrastructure/session_store.py`: `FileSessionStore` con DPAPI en Windows y permisos `0600` en POSIX | Implementado |
-| CLI y casos de uso | `LoginUseCase` guarda el token; `gtm whoami` reutiliza la sesión guardada; añadido `gtm logout` | Implementado |
-| Pruebas | `test_session_store.py` y `test_login.py`: pruebas de DPAPI/ciclo de sesión, navegador y CLI | 58 pruebas en verde |
+| CLI y casos de uso | `LoginUseCase` guarda el token; `gtm whoami` reutiliza la sesión guardada; añadidos `gtm logout` y `gtm git-credential` | Implementado |
+| Pruebas | `test_session_store.py` y `test_login.py`: pruebas de DPAPI/ciclo de sesión, navegador, `git-credential` y CLI | 59 pruebas en verde |
 
 ## 2026-12-04 — Corrección de cabecera Accept en OAuth device flow
 

@@ -89,6 +89,10 @@ def build_parser() -> argparse.ArgumentParser:
     p_logout = sub.add_parser("logout", help="Cierra la sesion guardada eliminando el token local")
     p_logout.set_defaults(func=_run_logout)
 
+    p_git_cred = sub.add_parser("git-credential", help="Conector credential helper para git")
+    p_git_cred.add_argument("action", choices=["get", "store", "erase"], help="Operacion solicitada por git")
+    p_git_cred.set_defaults(func=_run_git_credential)
+
     return parser
 
 
@@ -124,6 +128,25 @@ def _run_logout(args: argparse.Namespace, deps: dict) -> int:
     if session_store is not None:
         session_store.clear()
     return _emit_json({"schema": "gtm/v1", "ok": True, "data": {"logged_out": True}})
+
+
+def _run_git_credential(args: argparse.Namespace, deps: dict) -> int:
+    stdin = deps.get("stdin", sys.stdin)
+    attrs: dict[str, str] = {}
+    for line in stdin:
+        stripped = line.rstrip("\r\n")
+        if not stripped:
+            break
+        if "=" in stripped:
+            key, value = stripped.split("=", 1)
+            attrs[key] = value
+    result = deps["git_credential_use_case"].execute(args.action, attrs)
+    if result:
+        for key, value in result.items():
+            _STDOUT.write(f"{key}={value}\n")
+        _STDOUT.write("\n")
+        _STDOUT.flush()
+    return EXIT_OK
 
 
 def _run_platform(args: argparse.Namespace, deps: dict) -> int:
