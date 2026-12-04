@@ -1,0 +1,105 @@
+"""Pruebas unitarias de almacenamiento seguro de sesión y su uso desde CLI."""
+
+from __future__ import annotations
+
+import io
+import json
+import os
+import shutil
+import unittest
+from pathlib import Path
+from uuid import uuid4
+
+from github_token_manager.application.use_cases import WhoAmIUseCase
+from github_token_manager.errors import UsageError
+from github_token_manager.infrastructure.session_store import FileSessionStore
+from github_token_manager.presentation.cli import run
+
+_TMP_ROOT = Path(__file__).resolve().parents[2] / "tmp_tests"
+
+
+class _FakeGitHub:
+    def get_user(self, token: str) -> dict:
+        return {"login": "ydalgo", "id": 1, "token_echo": token}
+
+
+class _MemorySessionStore:
+    def __init__(self, initial: str | None = None) -> None:
+        self.token = initial
+
+    def save(self, token: str) -> None:
+        self.token = token
+
+    def load(self) -> str | None:
+        return self.token
+
+    def clear(self) -> None:
+        self.token = None
+
+
+class FileSessionStoreTest(unittest.TestCase):
+    def setUp(self) -> None:
+        _TMP_ROOT.mkdir(parents=True, exist_ok=True)
+        self.dir = _TMP_ROOT / f"sess_{uuid4().hex}"
+        self.dir.mkdir(parents=True, exist_ok=True)
+        self.store = FileSessionStore(str(self.dir))
+
+    def tearDown(self) -> None:
+        shutil.rmtree(self.dir, ignore_errors=True)
+
+    def test_load_sin_sesion_devuelve_none(self) -> None:
+        self.assertIsNone(self.store.load())
+
+    def test_save_y_load_y_clear(self) -> None:
+        secret = "gho_tokenDePrueba123456"
+        self.store.save(secret)
+        session_file = self.dir / FileSessionStore.DEFAULT_FILENAME
+        self.assertTrue(session_file.is_file())
+        if os.name == "nt":
+            # En Windows DPAPI el archivo no contiene el token en texto plano.
+            self.assertNotIn(secret.encode("utf-8"), session_file.read_bytes())
+        self.assertEqual(self.store.load(), secret)
+        self.store.clear()
+        self.assertFalse(session_file.exists())
+        self.assertIsNone(self.store.load())
+
+    def test_save_vacio_falla(self) -> None:
+        with self.assertRaises(UsageError):
+            self.store.save("")
+
+    def test_sesion_corrupta_falla_sin_filtrar_contenido(self) -> None:
+        if os.name != "nt":
+            self.skipTest("Validación específica de blob DPAPI en Windows")
+        session_file = self.dir / FileSessionStore.DEFAULT_FILENAME
+        session_file.write_bytes(b"NO_ES_BASE64_NI_DPAPI!!!")
+        with self.assertRaises(UsageError) as ctx:
+            self.store.load()
+        self.assertNotIn("NO_ES_BASE64", str(ctx.exception))
+
+
+class CliSessionIntegrationTest(unittest.TestCase):
+    def test_whoami_usa_sesion_guardada_y_logout_la_limpia(self) -> None:
+        store = _MemorySessionStore("tok-guardado")
+        out = io.StringIO()
+        err = io.StringIO()
+        deps = {
+            "whoami_use_case": WhoAmIUseCase(_FakeGitHub()),
+            "session_store": store,
+            "stdout": out,
+            "stderr": err,
+        }
+
+        code = run(["whoami"], deps=deps)
+        self.assertEqual(code, 0)
+        self.assertEqual(json.loads(out.getvalue())["data"]["login"], "ydalgo")
+
+        out_logout = io.StringIO()
+        deps["stdout"] = out_logout
+        code_logout = run(["logout"], deps=deps)
+        self.assertEqual(code_logout, 0)
+        self.assertTrue(json.loads(out_logout.getvalue())["data"]["logged_out"])
+        self.assertIsNone(store.load())
+
+
+if __name__ == "__main__":
+    unittest.main()

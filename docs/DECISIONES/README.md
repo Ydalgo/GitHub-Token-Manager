@@ -1,0 +1,21 @@
+# Decisiones técnicas
+
+Registrar aquí las decisiones de arquitectura y diseño mediante documentos ADR.
+
+## Convención
+
+`ADR-NNN-descripcion.md`.
+
+Las decisiones deben indicar su estado y distinguir hechos comprobados de alternativas, hipótesis y decisiones aprobadas.
+
+## Registro
+
+| ADR | Título | Estado |
+|---|---|---|
+| [ADR-0001](ADR-0001-gestion-dependencias.md) | Gestión de dependencias y aislamiento del entorno | Propuesto |
+| [ADR-0002](ADR-0002-lenguaje-runtime-portabilidad.md) | Lenguaje, runtime embebido y portabilidad | Aprobado |
+| [ADR-0003](ADR-0003-arquitectura-modular.md) | Arquitectura modular, contratos y límites | Aprobado |
+| [ADR-0004](ADR-0004-criptografia-firma-jwt.md) | Criptografía y firma de JWT | Aprobado |
+| [ADR-0005](ADR-0005-login-dispositivo.md) | Login de dispositivo (device flow) e integración con GitHub CLI | Aprobado |
+
+ADR-0001 sigue pendiente de aprobación expresa. ADR-0002 (lenguaje, runtime embebido, `gh` opcional y portabilidad a Rust) y ADR-0003 (arquitectura modular) fueron aprobados por el propietario al instruir continuar con ellos.

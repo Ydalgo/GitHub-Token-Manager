@@ -221,3 +221,49 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# --- GitHub Token Manager: reglas locales y secretos ---
+# Entornos y caches de Python
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# Configuracion local y secretos
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+secrets/
+credentials/
+
+# Datos, ejecucion y artefactos locales
+/runtime/
+/binarios/
+/datos/
+/compilaciones/
+/logs/
+*.log
+*.db
+*.sqlite
+*.sqlite3
+
+# Distribuciones y compilaciones Python
+/build/
+/dist/
+/*.egg-info/
+
+# Clave de prueba para tests (fixture generada; no es un secreto real)
+!tests/fixtures/*.pem
+
+# Directorio temporal de las pruebas y de pip
+/tmp_tests/
+/tmp_pip/

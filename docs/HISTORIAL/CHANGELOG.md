@@ -1,0 +1,195 @@
+# Historial detallado de cambios
+
+Registro cronológico inverso de los cambios relevantes del proyecto. El resumen de cambios se mantiene en el [CHANGELOG.md](../../CHANGELOG.md) de la raíz.
+
+## 2026-12-04 — Almacenamiento seguro de sesión (SessionStore, login/whoami/logout)
+
+| Área | Cambio | Estado |
+|---|---|---|
+| Puerto | `application/ports.py`: añadido puerto `SessionStore` (`save`, `load`, `clear`) | Implementado |
+| Infraestructura | `infrastructure/session_store.py`: `FileSessionStore` con DPAPI en Windows y permisos `0600` en POSIX | Implementado |
+| CLI y casos de uso | `LoginUseCase` guarda el token; `gtm whoami` reutiliza la sesión guardada; añadido `gtm logout` | Implementado |
+| Pruebas | `test_session_store.py` y `test_login.py`: pruebas de DPAPI/ciclo de sesión, navegador y CLI | 58 pruebas en verde |
+
+## 2026-12-04 — Corrección de cabecera Accept en OAuth device flow
+
+| Área | Cambio | Estado |
+|---|---|---|
+| Código | `infrastructure/oauth.py`: `_post_form` envía siempre `Accept: application/json`, corrigiendo el `JSONDecodeError` en `request_device_code` (`/login/device/code`) | Corregido |
+| Pruebas | `tests/integration/test_oauth.py`: 3 pruebas de integración contra servidor local simulando el requisito de `Accept: application/json` | 3 nuevas; suite en 50 |
+
+## 2026-12-03 — Login de dispositivo (gtm login, ADR-0005)
+
+| Área | Cambio | Estado |
+|---|---|---|
+| Decisión | ADR-0005: device flow nativo con fallback a GitHub CLI | Aprobada por el propietario |
+| Código | `infrastructure/oauth.py` (OAuth device flow) y `LoginUseCase` | Implementado |
+| CLI | Comando `gtm login [--client-id] [--scope]` | Implementado |
+| Pruebas | Device flow simulado: obtención de token, espera y errores | 4 nuevas; suite en 47 |
+
+### Requisito pendiente
+
+Para completar el login con navegador hace falta registrar una **OAuth App** en GitHub y definir su `client_id` (vía `--client-id` o `GHM_OAUTH_CLIENT_ID`). El token obtenido es de usuario, distinto de la credencial de GitHub App (ADR-0002/0004).
+
+## 2026-12-03 — Diagnóstico y uso real (doctor, whoami, init)
+
+| Área | Cambio | Estado |
+|---|---|---|
+| Código | `DoctorUseCase`, `WhoAmIUseCase`, comando `init` y lanzadores `gtm.ps1`/`gtm.cmd` | Implementado |
+| CLI | `doctor [--config] [--network]`, `whoami [--token]`, `init [--dir] [--app-id] [--key-path]` | Implementado |
+| Pruebas | Suite ampliada a 43; CLI probada con streams inyectables (se evita la interacción con stderr global) | En verde |
+| Ejemplos | `config.json` de plantilla y guía de uso en `recursos/ejemplos/` | Añadido |
+
+### Ejecución real contra GitHub (2026-12-03)
+
+- `whoami --token <token>`: verificado el flujo contra la API real (con token ficticio en las pruebas; el real requiere el token del usuario).
+- `doctor --network` con la clave de prueba: configuración ✓, clave ✓, firma ✓; GitHub real reunió con 404 porque la app de prueba no existe, confirmando que la conexión funciona.
+
+### Nota técnica
+
+- La CLI recibió soporte de streams inyectables (`deps["stdout"]`/`deps["stderr"]`) para pruebas deterministas, en vez de depender de redirecciones globales de `sys.stderr`, que interferían con unittest.
+
+## 2026-12-03 — Autenticación de la GitHub App (F1)
+
+| Área | Cambio | Estado |
+|---|---|---|
+| Decisión | ADR-0004: PyJWT + `cryptography` detrás del puerto `TokenSigner`; RS256 con ventana de 600 s | Aprobada por el propietario |
+| Código | `infrastructure/jwt_signer.py`, `github_api.py`, `storage.py`, `clock.py` | Implementado |
+| Código | Casos de uso `AppVerifyUseCase` y `ListInstallationsUseCase`; comandos `app verify` e `app installations` | Implementado |
+| Pruebas | Suite ampliada a 28: firma con verificación independiente, servidor local de GitHub (200/401/403/red), configuración y claves | En verde |
+| Fixtures | Clave RSA de prueba generada solo para tests (`tests/fixtures/`) | Documentada |
+
+### Ejecuciones registradas
+
+| Fecha | Comando | Resultado |
+|---|---|---|
+| 2026-12-03 | `$env:PYTHONPATH="src"; python -m unittest discover -s tests -v` | 28 pruebas OK; código 0 |
+| 2026-12-03 | `$env:PYTHONPATH="src"; python -m github_token_manager app verify` (sin configuración) | `CONFIG_ERROR` en JSON; código 1 |
+
+### Limitaciones
+
+- No se ha contactado con la API real de GitHub: falta que el propietario registre una app de prueba y complete `config.json`.
+- Los mensajes de error de la consola Windows pueden mostrar tildes deformadas por el codepage de la consola; el contenido de los archivos es UTF-8 correcto.
+
+## 2026-12-03 — Esqueleto F0 del paquete
+
+| Área | Cambio | Estado |
+|---|---|---|
+| Código | Capas `domain`, `application`, `infrastructure`, `presentation` y raíz de composición `__main__` | Implementado |
+| Código | Comando `platform` con salida JSON `gtm/v1` y códigos de salida 0-8 | Implementado |
+| Código | Errores tipados (`errors.py`) y adaptador de plataforma | Implementado |
+| Empaquetado | `pyproject.toml` con metadatos del paquete | Implementado |
+| Pruebas | 7 unitarias: dominio, caso de uso, CLI y regla de dependencia | En verde |
+
+### Ejecuciones registradas
+
+| Fecha | Comando | Resultado |
+|---|---|---|
+| 2026-12-03 | `$env:PYTHONPATH="src"; python -m unittest discover -s tests -v` | 7 pruebas OK; código 0 |
+| 2026-12-03 | `$env:PYTHONPATH="src"; python -m github_token_manager platform` | JSON con sistema, rutas y versión; código 0 |
+
+### Limitaciones
+
+- La instalación editable (`pip install -e .`) falló en este entorno por permisos del build tracker; el sustituto es `PYTHONPATH=src`.
+- Sin funcionalidad de credenciales todavía: cliente de GitHub, JWT, almacén, descargas ni `gh`.
+- ADR-0003 pasó a aprobado por instrucción del propietario de continuar.
+
+## 2026-12-02 — Arquitectura modular y contratos
+
+| Área | Cambio | Estado |
+|---|---|---|
+| Decisión | ADR-0003: monolito modular con puertos y adaptadores, CLI inicial, contratos JSON y códigos de salida | Propuesta |
+| Documentación | ARQUITECTURA con mapa de módulos, regla de dependencia y contratos; índices actualizados | Realizado |
+| Código | Sin cambios; el paquete sigue conteniendo solo la declaración y la versión | Pendiente |
+| Pruebas | Ninguna prueba ejecutada | Pendiente |
+
+Notas:
+
+- El ADR-0003 concreta los límites del código, pero no está aprobado.
+- El servicio local y el almacenamiento seguro siguen sin decidir.
+- La prueba automática de la regla de dependencia queda pendiente hasta que exista código.
+
+## 2026-12-02 — Decisión de lenguaje, runtime y portabilidad
+
+| Área | Cambio | Estado |
+|---|---|---|
+| Decisión | ADR-0002: Python, CPython embebido, GitHub CLI opcional y migración a Rust | Aprobada por el propietario |
+| Documentación | ADR-0002 creado; README, ARQUITECTURA, ADR-0001, índice de decisiones y estrategia de pruebas actualizados | Realizado |
+| Código | Sin cambios; no existe runtime empaquetado ni instalador | Pendiente |
+| Pruebas | Ninguna prueba ejecutada | Pendiente |
+
+Notas:
+
+- El runtime deja de ser condicional: el ADR-0002 fija Python y el CPython embebido.
+- El ADR-0001 sigue en estado *Propuesto*; solo se actualizaron los estados que dependían del lenguaje.
+- La versión exacta de CPython y el método de empaquetado en Ubuntu quedan pendientes de un ADR específico.
+
+## 2026-12-02 — Saneamiento y completado de la documentación
+
+### Contexto
+
+Auditoría de los archivos Markdown del repositorio para comprobar codificación, estructura, cercas de código, enlaces relativos y coherencia con la realidad del proyecto.
+
+### Corregido
+
+| Documento | Defecto detectado | Corrección aplicada |
+|---|---|---|
+| `README.md` | Bloque `text` del árbol sin cerrar y sin los directorios locales | Cerca cerrada y árbol completado |
+| `AGENTS.md` | Bloque `text` sin cerrar y árbol incompleto | Cerca cerrada y árbol completado |
+| `docs/ARQUITECTURA.md` | Diagrama Mermaid sin cerrar; documento interrumpido en la sección 4 | Diagrama cerrado y secciones 5 a 10 añadidas |
+| `docs/DECISIONES/ADR-0001-gestion-dependencias.md` | Diagrama Mermaid sin cerrar; solo existían las secciones 1 a 4 | Diagrama cerrado y secciones 5 a 10 añadidas |
+| `CHANGELOG.md` | Etiquetas de escape HTML envolviendo tres encabezados | Etiquetas eliminadas |
+| `docs/IDEAS/*/README.md` | Marcador sin resolver en los cinco archivos | Sustituido por la descripción del estado |
+| `docs/MODULOS/README.md` | Español sin tildes | Tildes restituidas |
+| `docs/DECISIONES/README.md` | Español sin tildes | Tildes restituidas |
+| `docs/ALGORITMOS/README.md` | Español sin tildes | Tildes restituidas |
+| `docs/PRUEBAS/README.md` | Español sin tildes | Tildes restituidas |
+| `docs/HISTORIAL/README.md` | Español sin tildes | Tildes restituidas |
+| `docs/PLANTILLAS/README.md` | Español sin tildes y nota obsoleta sobre plantillas ausentes | Tildes restituidas y nota eliminada |
+| `README.md` y `ADR-0001` | Saltos de línea CRLF | Normalizados a LF |
+| Varios documentos | Sin salto de línea final | Salto final añadido |
+
+### Añadido
+
+- `.github/PULL_REQUEST_TEMPLATE.md`, plantilla de Pull Request alineada con la sección 12 de `CONTRIBUTING.md`.
+- Créditos a ChatGPT (OpenAI) y DeepSeek en `CONTRIBUTING.md` y `README.md`.
+- Ampliadas las plantillas oficiales con resumen de conocimiento, decisiones pendientes, criterios de aceptación y ciclo de vida de la idea, manteniendo diez y siete secciones.
+
+### Verificación realizada
+
+| Comprobación | Resultado |
+|---|---|
+| Archivos Markdown revisados | 24 |
+| Cercas de código sin pareja | 0 |
+| Enlaces relativos rotos | 0 |
+| Codificación | UTF-8 sin BOM |
+| Saltos de línea | LF con salto final |
+| Encabezados H1 por documento | 1 |
+| Etiquetas de escape HTML | 0 |
+| Marcadores sin resolver | 0 |
+| Secretos detectados | 0 |
+| Pruebas ejecutadas | 0 (`python -m unittest discover -s tests -v`, código 5) |
+
+### Limitaciones
+
+- La validación estructural se ha realizado con un script propio sobre los archivos; no se ha ejecutado un validador Markdown externo ni un comprobador de enlaces independiente.
+- Los diagramas Mermaid no se han renderizado; solo se ha comprobado su delimitación.
+- El contenido añadido a `docs/ARQUITECTURA.md` y a `ADR-0001` es propuesta técnica, no decisión aprobada.
+
+## 2026-12-02 — Inicialización del repositorio
+
+| Área | Cambio | Estado |
+|---|---|---|
+| Repositorio | Creación pública y licencia GPL-3.0 | Realizado |
+| Estructura | Directorios `src/`, `tests/`, `herramientas/`, `recursos/`, `docs/` y `.github/` | Realizado |
+| Código | Paquete `github_token_manager` con versión `0.1.0` | Realizado; sin funcionalidad |
+| Plantillas | Ficha técnica de diez secciones y ficha de idea de siete secciones | Realizado |
+| Decisiones | ADR-0001 sobre gestión de dependencias | Propuesto |
+| Documentación | README, índice, arquitectura inicial, contribución e instrucciones para agentes | Realizado |
+
+## Convenciones
+
+- Las entradas se ordenan de la más reciente a la más antigua.
+- Las fechas utilizan el formato `AAAA-MM-DD`.
+- Se distinguen los cambios realizados, los verificados y los pendientes.
+- No se registran como terminadas las tareas que solo están propuestas.

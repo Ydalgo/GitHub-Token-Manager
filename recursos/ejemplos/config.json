@@ -1,0 +1,4 @@
+{
+  "app_id": "<APP_ID>",
+  "private_key_path": "<RUTA_A_LA_CLAVE.pem>"
+}

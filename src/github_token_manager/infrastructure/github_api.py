@@ -1,0 +1,78 @@
+"""Cliente de la API oficial de GitHub.
+
+Implementa el puerto `GitHubApiClient` con `urllib`. Los errores se
+mapean a los códigos del ADR-0003 sin incluir nunca el valor del JWT
+ni las cabeceras de autorización en los mensajes.
+"""
+
+from __future__ import annotations
+
+import json
+import urllib.error
+import urllib.request
+
+from github_token_manager.application.ports import GitHubApiClient
+from github_token_manager.errors import (
+    AuthError,
+    ForbiddenError,
+    InternalError,
+    NetworkError,
+)
+
+_USER_AGENT = "github-token-manager/0.1.0"
+_API_VERSION = "2022-11-28"
+_TIMEOUT_SECONDS = 15
+
+
+class UrllibGitHubApiClient(GitHubApiClient):
+    """Cliente REST mínimo para las operaciones de GitHub Apps."""
+
+    def __init__(self, base_url: str = "https://api.github.com", timeout_seconds: int = _TIMEOUT_SECONDS) -> None:
+        self._base_url = base_url.rstrip("/")
+        self._timeout = timeout_seconds
+
+    def get_app(self, jwt: str) -> dict:
+        """Devuelve los datos de la aplicación autenticada (`GET /app`)."""
+        return self._request_json("/app", jwt)
+
+    def get_installations(self, jwt: str) -> dict:
+        """Devuelve las instalaciones accesibles (`GET /app/installations`)."""
+        return self._request_json("/app/installations?per_page=100", jwt)
+
+    def get_user(self, token: str) -> dict:
+        """Devuelve la cuenta del token personal (`GET /user`).
+
+        Se usa solo para diagnosticar conectividad y autenticación. El
+        token nunca se registra ni se devuelve.
+        """
+        if token.startswith("github_pat_") or token.startswith("gh"):
+            # Los tokens personales se envían como Bearer, igual que el JWT.
+            return self._request_json("/user", token)
+        raise AuthError("El valor proporcionado no tiene forma de token personal de GitHub")
+
+    def _request_json(self, path: str, jwt: str) -> dict:
+        request = urllib.request.Request(
+            self._base_url + path,
+            method="GET",
+            headers={
+                "Authorization": f"Bearer {jwt}",
+                "Accept": "application/vnd.github+json",
+                "X-GitHub-Api-Version": _API_VERSION,
+                "User-Agent": _USER_AGENT,
+            },
+        )
+        try:
+            with urllib.request.urlopen(request, timeout=self._timeout) as response:
+                return json.loads(response.read().decode("utf-8"))
+        except urllib.error.HTTPError as exc:
+            # Los mensajes solo describen la situación; nunca incluyen el
+            # token ni el cuerpo de la respuesta.
+            if exc.code == 401:
+                raise AuthError("Credenciales de aplicación rechazadas por GitHub (401)")
+            if exc.code == 403:
+                raise ForbiddenError("Permiso insuficiente o límite de peticiones alcanzado (403)")
+            if 500 <= exc.code <= 599:
+                raise NetworkError(f"Error del servidor de GitHub (HTTP {exc.code})")
+            raise InternalError(f"Respuesta inesperada de la API de GitHub (HTTP {exc.code})")
+        except (urllib.error.URLError, TimeoutError, OSError) as exc:
+            raise NetworkError(f"No se pudo contactar con la API de GitHub ({type(exc).__name__})")

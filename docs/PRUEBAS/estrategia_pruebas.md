@@ -1,0 +1,88 @@
+# Estrategia de pruebas
+
+> **Estado:** suite en verde con 58 pruebas (50 unitarias y 8 de integración). Seguridad, compatibilidad ampliada y conformidad pendientes.
+
+## 1. Objetivos
+
+- Comprobar que cada módulo cumple el contrato que declara.
+- Detectar regresiones en los cambios sucesivos.
+- Verificar que no se filtran credenciales en registros, mensajes ni excepciones.
+- Validar el comportamiento en Windows y Ubuntu.
+- Comprobar automáticamente la regla de dependencia entre capas (ADR-0003).
+
+## 2. Tipos de prueba
+
+| Tipo | Ámbito | Estado |
+|---|---|---|
+| Unitaria | Modelos de dominio, casos de uso, CLI, firma JWT, configuración, doctor, whoami, init, device flow, `SessionStore` y regla de arquitectura | 50 en verde |
+| Integración | Clientes de la API de GitHub y OAuth device flow contra servidor local simulado | 8 en verde |
+| Seguridad | Ausencia de secretos en registros y mensajes | Parcial: cubierta en payloads y errores de las pruebas existentes |
+| Compatibilidad | Ejecución en Windows y Ubuntu | Windows verificada en desarrollo; Ubuntu pendiente |
+| Runtime | Arranque y aislamiento del CPython embebido en Windows y Ubuntu | Pendiente |
+| Conformidad | Suite independiente del lenguaje para validar la futura migración a Rust | Pendiente |
+
+## 3. Entorno registrado
+
+| Elemento | Valor |
+|---|---|
+| Fecha de la última comprobación | 2026-12-03 |
+| Sistema operativo | Windows |
+| Python | 3.12.10 (intérprete del sistema, solo para desarrollo) |
+| Git | 2.56.0.windows.4 |
+| Dependencias | PyJWT y `cryptography` (ya presentes en el entorno; decisión ADR-0004) |
+| Runtime del proyecto | Sin runtime embebido todavía (ADR-0002) |
+| Ubuntu | Pendiente de verificación |
+
+## 4. Comando establecido
+
+El desarrollo usa el layout `src/` sin instalar el paquete. Hay que fijar `PYTHONPATH` antes del descubrimiento:
+
+```powershell
+$env:PYTHONPATH = "src"
+python -m unittest discover -s tests -v
+```
+
+El comando de diagnóstico del esqueleto es:
+
+```powershell
+$env:PYTHONPATH = "src"
+python -m github_token_manager platform
+```
+
+Nota: la instalación editable (`python -m pip install -e .`) falló en este entorno por permisos del build tracker de pip. El sustituto mientras tanto es `PYTHONPATH=src`. Si la instalación editable se corrige en un terminal normal, se recuperará el comando sin `PYTHONPATH`.
+
+## 5. Ejecuciones registradas
+
+| Fecha | Entorno | Comando | Resultado |
+|---|---|---|---|
+| 2026-12-02 | Windows, Python 3.12.10 | `python -m unittest discover -s tests -v` | 0 pruebas; salida `NO TESTS RAN`; código 5 |
+| 2026-12-03 | Windows, Python 3.12.10 | `$env:PYTHONPATH="src"; python -m unittest discover -s tests -v` | 7 pruebas OK; código 0 (esqueleto F0) |
+| 2026-12-03 | Windows, Python 3.12.10 | `$env:PYTHONPATH="src"; python -m github_token_manager platform` | JSON `gtm/v1` con sistema, rutas y versión; código 0 |
+| 2026-12-03 | Windows, Python 3.12.10 | `$env:PYTHONPATH="src"; python -m unittest discover -s tests -v` | 28 pruebas OK; código 0 (F1: firma JWT, API, configuración) |
+| 2026-12-03 | Windows, Python 3.12.10 | `$env:PYTHONPATH="src"; python -m github_token_manager app verify` (sin configuración) | Error `CONFIG_ERROR` en JSON; código 1 |
+| 2026-12-03 | Windows, Python 3.12.10 | `$env:PYTHONPATH="src"; python -m unittest discover -s tests` | 43 pruebas OK; código 0 (se añaden doctor, whoami, init) |
+| 2026-12-03 | Windows, Python 3.12.10 | `.\gtm.ps1 platform` | JSON `gtm/v1` con sistema, rutas y versión; código 0 |
+| 2026-12-03 | Windows, Python 3.12.10 | `.\gtm.ps1 doctor` (sin config) | Diagnóstico: fallo en configuración, con `next_step`; código 1 |
+| 2026-12-03 | Windows, Python 3.12.10 | `.\gtm.ps1 doctor --config <config> --network` (clave de prueba) | Config ✓, clave ✓, firma ✓; GitHub real responde, se reporta el resultado |
+| 2026-12-04 | Windows, Python 3.12.10 | `$env:PYTHONPATH="src"; $env:NO_PROXY="127.0.0.1,localhost"; python -m unittest discover -s tests -v` | 50 pruebas OK (42 unitarias, 8 integración); código 0 |
+| 2026-12-04 | Windows, Python 3.12.10 | `$env:PYTHONPATH="src"; $env:NO_PROXY="127.0.0.1,localhost"; python -m unittest discover -s tests -v` | 58 pruebas OK (50 unitarias, 8 integración); código 0 |
+
+Interpretación: F0 y F1 (más diagnóstico) están en verde con datos simulados o claves de prueba. `doctor --network` contacta con la API real de GitHub; con la clave de prueba obtiene un 404 esperado porque no corresponde a ninguna app real, pero confirma que la conexión funciona.
+
+## 6. Reglas
+
+- Toda prueba debe poder ejecutarse sin credenciales reales.
+- Las pruebas que interactúen con GitHub utilizarán mocks o credenciales ficticias.
+- Los resultados se registrarán con fecha, entorno, comando y salida real.
+- No se declarará superada una prueba que no se haya ejecutado.
+- La regla de dependencia entre capas se comprueba con `tests/unit/test_architecture.py`.
+
+## 7. Pendiente
+
+- Pruebas contra la API real de GitHub con una app de prueba (requiere credenciales del propietario).
+- Pruebas de seguridad sistemáticas: secretos ausentes en registros y salidas.
+- Pruebas del ciclo de tokens (F2): creación, caché, revocación y uso.
+- Verificar la ejecución en Ubuntu.
+- Verificar el arranque del runtime embebido en Windows y de la compilación portátil en Ubuntu.
+- Definir la suite de conformidad independiente del lenguaje (ADR-0002).
+- Recuperar el comando sin `PYTHONPATH` si se corrige la instalación editable.

@@ -1,0 +1,132 @@
+# Historial de cambios — GitHub Token Manager
+
+Todos los cambios relevantes de GitHub Token Manager se registrarán en este documento.
+
+El historial seguirá una organización cronológica inversa, mostrando primero las modificaciones más recientes.
+
+Se distinguirán los cambios de planificación, documentación, implementación, corrección y seguridad.
+
+Mientras el proyecto no tenga una primera versión funcional, los cambios corresponderán principalmente a tareas de preparación y diseño.
+
+---
+
+## [Sin versión] — 2026-12-02
+
+### Añadido
+
+- Creación del repositorio público GitHub Token Manager.
+- Incorporación de la licencia GNU General Public License v3.0 (GPL-3.0).
+- Definición inicial de la estructura de directorios del proyecto.
+- Incorporación de las convenciones de organización y documentación.
+- Preparación de las plantillas para fichas técnicas y fichas de ideas.
+- Elaboración de la propuesta ADR-0001 sobre gestión de dependencias y aislamiento del entorno.
+- Documentación inicial del proyecto mediante README.
+- Creación del índice general de documentación.
+- Incorporación de las normas de contribución.
+- Incorporación de las instrucciones generales para agentes de programación.
+- Plantilla de Pull Request en `.github/PULL_REQUEST_TEMPLATE.md`, alineada con la guía de contribución.
+- ADR-0002 sobre lenguaje, runtime embebido y portabilidad a Rust.
+- ADR-0003 sobre arquitectura modular, contratos y límites.
+- Esqueleto F0 del paquete con capas dominio, aplicación, infraestructura, presentación y raíz de composición.
+- Comando `platform` con salida JSON `gtm/v1`, códigos de salida estables y errores tipados.
+- `pyproject.toml` con los metadatos del paquete.
+- Suite unitaria inicial: 7 pruebas de dominio, caso de uso, CLI y regla de dependencia entre capas.
+- ADR-0004 sobre criptografía y firma de JWT (PyJWT + `cryptography`).
+- Autenticación de la app (F1): firma RS256 del JWT, cliente de la API de GitHub, configuración JSON y carga de clave PEM.
+- Comandos `app verify` y `app installations` con opción `--config`.
+- Suite ampliada a 28 pruebas: firma y verificación independiente del JWT, mapeo de errores HTTP (401/403/red) contra servidor local, configuración y claves.
+- Clave RSA de prueba como fixture (`tests/fixtures/`), generada solo para tests y excluida del concepto de secreto.
+- Comandos de diagnóstico `doctor`, `whoami` e `init`: `doctor` verifica configuración, clave, firma y (con `--network`) acceso real a GitHub; `whoami` verifica un token personal sin mostrarlo; `init` crea un `config.json` de plantilla.
+- Lanzadores `gtm.ps1` y `gtm.cmd` que preparan `PYTHONPATH` y ejecutan el programa sin configuración previa.
+- `config.json` de plantilla y guía de uso en `recursos/ejemplos/`.
+- Suite ampliada a 43 pruebas (se añaden doctor, whoami e init).
+- ADR-0005 y comando `gtm login`: OAuth device flow nativo con fallback a GitHub CLI, decisión del propietario.
+- Cliente `infrastructure/oauth.py` y caso de uso `LoginUseCase` para el login con navegador.
+- Suite ampliada a 47 pruebas (se añaden las del device flow).
+
+### Corregido
+
+- Cerradas las cercas de código que quedaban abiertas en `README.md`, `AGENTS.md`, `docs/ARQUITECTURA.md` y `docs/DECISIONES/ADR-0001-gestion-dependencias.md`.
+- Eliminadas las etiquetas de escape HTML que envolvían tres encabezados de este historial.
+- Restituidas tildes y eñes en `docs/MODULOS/README.md`, `docs/DECISIONES/README.md`, `docs/ALGORITMOS/README.md`, `docs/PRUEBAS/README.md`, `docs/PRUEBAS/estrategia_pruebas.md`, `docs/IDEAS/README.md`, `docs/HISTORIAL/README.md` y `docs/PLANTILLAS/README.md`.
+- Sustituido el marcador sin resolver de los cinco README de `docs/IDEAS/` por la descripción del estado correspondiente.
+- Suprimida la nota obsoleta que declaraba pendiente la incorporación de las plantillas, ya presentes en `docs/PLANTILLAS/`.
+- Añadidos a los árboles de estructura de `README.md` y `AGENTS.md` los directorios locales `runtime/`, `binarios/`, `datos/` y `compilaciones/`.
+- Añadida la sección 5 de `AGENTS.md` con el comando de pruebas al que remite `CONTRIBUTING.md`.
+- Normalizados los saltos de línea a LF y añadido salto final en los Markdown afectados.
+
+### Documentación
+
+- Completadas las secciones 5 a 10 de `docs/ARQUITECTURA.md` y cerrado el diagrama de la sección 4.
+- Completadas las secciones 5 a 10 de `docs/DECISIONES/ADR-0001-gestion-dependencias.md` conforme a la plantilla de diez apartados.
+- Detallado el historial del proyecto en `docs/HISTORIAL/CHANGELOG.md`.
+- Registrada la ejecución real de pruebas en `docs/PRUEBAS/estrategia_pruebas.md`: 0 pruebas ejecutadas, salida `NO TESTS RAN` y código de salida 5.
+- Actualizada la estrategia de pruebas con el comando real (`PYTHONPATH=src`) y las ejecuciones registradas.
+- Actualizado el mapa de módulos en `docs/MODULOS/README.md` con el esqueleto F0 y la fase F1.
+- Créditos a ChatGPT (OpenAI) y DeepSeek incorporados en `CONTRIBUTING.md` y `README.md`.
+- Ampliadas las plantillas oficiales con resumen de conocimiento, decisiones pendientes, criterios de aceptación y ciclo de vida de la idea, manteniendo diez y siete secciones.
+
+### Decisiones y criterios establecidos
+
+- Windows y Ubuntu como plataformas objetivo.
+- GitHub CLI (`gh`) como dependencia opcional.
+- Instalación de dependencias por usuario como opción predeterminada propuesta.
+- Instalación por sistema como alternativa explícita.
+- Runtime privado e independiente como requisito condicionado a la elección de Python.
+- Gestión directa de GitHub Apps y tokens mediante la API oficial de GitHub como objetivo del núcleo.
+- Independencia respecto a agentes y herramientas de programación concretos.
+- Desarrollo y documentación en español.
+- Python como lenguaje de las primeras versiones.
+- Runtime CPython embebido, sin dependencia del Python del sistema.
+- Dependencias preparadas durante la construcción, sin `pip` en tiempo de ejecución.
+- GitHub CLI opcional, con descarga e instalación verificadas.
+- Migración posterior a Rust como objetivo declarado, con reglas de portabilidad.
+- Monolito modular con puertos y adaptadores como estilo arquitectónico (ADR-0003).
+- PyJWT + `cryptography` para firmar el JWT de la app, detrás del puerto `TokenSigner` (ADR-0004).
+- CLI como interfaz inicial, con servicio local pospuesto.
+- Contratos JSON versionados y códigos de salida estables.
+- Identificadores de código en inglés y documentación en español.
+
+### Pendiente
+
+- Aprobación formal del ADR-0001; el ADR-0002 ya está aprobado.
+- Aprobación del ADR-0003 de arquitectura modular.
+- Redacción del ADR de empaquetado y fijación de la versión de CPython que se distribuirá.
+- Definición del mecanismo de almacenamiento seguro de credenciales.
+- Definición de la arquitectura general.
+- Diseño del sistema de autenticación y almacenamiento seguro.
+- Implementación del núcleo de la aplicación.
+- Integración, seguridad y compatibilidad; la suite está en verde con 28 pruebas.
+- Contacto con la API real de GitHub con credenciales de una app de prueba.
+- Tokens de instalación: creación, caché, revocación y uso (F2).
+- Implementación de la suite de conformidad independiente del lenguaje.
+- Preparación de la distribución multiplataforma.
+
+---
+
+## Convenciones del historial
+
+Se utilizarán las siguientes categorías:
+
+| Categoría | Descripción |
+|---|---|
+| `Añadido` | Nuevas funcionalidades, archivos o componentes. |
+| `Modificado` | Cambios en funcionalidades o componentes existentes. |
+| `Corregido` | Correcciones de errores. |
+| `Seguridad` | Cambios relacionados con seguridad y protección. |
+| `Eliminado` | Funcionalidades o componentes retirados. |
+| `Documentación` | Cambios en documentación y procedimientos. |
+| `Decisiones` | Decisiones arquitectónicas y técnicas. |
+| `Pendiente` | Tareas todavía no completadas. |
+
+Las versiones publicadas seguirán un esquema de versionado semántico:
+
+`MAJOR.MINOR.PATCH`
+
+- **MAJOR:** cambios incompatibles con versiones anteriores.
+- **MINOR:** incorporación de funcionalidades compatibles.
+- **PATCH:** correcciones compatibles.
+
+No se asignarán números de versión a entregas que todavía no constituyan una versión identificable del software.
+
+Las entradas del historial deberán reflejar cambios reales y verificables. Las tareas previstas no se registrarán como funcionalidades implementadas.

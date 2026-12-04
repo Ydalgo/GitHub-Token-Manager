@@ -1,0 +1,238 @@
+"""Interfaz de línea de comandos (ADR-0003, sección 4.5).
+
+Comandos iniciales:
+    platform   -> diagnostica el sistema, rutas y versión en JSON.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import sys
+from pathlib import Path
+
+from github_token_manager.application.use_cases import PlatformInfoUseCase
+from github_token_manager.errors import (
+    AppError,
+    EXIT_INTERNAL,
+    EXIT_OK,
+    EXIT_USAGE_OR_CONFIG,
+    InternalError,
+    UsageError,
+)
+
+PROG = "gtm"
+
+# Streams de salida. Por defecto las salidas del proceso; `run()` los
+# sustituye con los que llegan en `deps` para poder probar sin
+# redirecciones globales.
+_STDOUT = sys.stdout
+_STDERR = sys.stderr
+
+
+def _emit_json(payload: dict) -> int:
+    print(json.dumps(payload, ensure_ascii=False, indent=2), file=_STDOUT)
+    return 0
+
+
+def _emit_error(exc: AppError) -> int:
+    payload = {
+        "schema": "gtm/v1",
+        "ok": False,
+        "error": {"code": exc.code, "message": str(exc)},
+    }
+    print(json.dumps(payload, ensure_ascii=False, indent=2), file=_STDERR)
+    return exc.exit_code
+
+
+def build_parser() -> argparse.ArgumentParser:
+    """Construye el analizador de argumentos de la CLI."""
+    parser = argparse.ArgumentParser(prog=PROG, description="GitHub Token Manager")
+    sub = parser.add_subparsers(dest="command", required=True)
+
+    p_platform = sub.add_parser("platform", help="Diagnostico del sistema")
+    p_platform.set_defaults(func=_run_platform)
+
+    p_app = sub.add_parser("app", help="Operaciones de la GitHub App")
+    app_sub = p_app.add_subparsers(dest="app_command", required=True)
+
+    p_verify = app_sub.add_parser("verify", help="Verifica las credenciales de la app")
+    p_verify.add_argument("--config", help="Ruta alternativa del archivo de configuración")
+    p_verify.set_defaults(func=_run_app_verify)
+
+    p_inst = app_sub.add_parser("installations", help="Lista las instalaciones accesibles")
+    p_inst.add_argument("--config", help="Ruta alternativa del archivo de configuración")
+    p_inst.set_defaults(func=_run_app_installations)
+
+    p_doctor = sub.add_parser("doctor", help="Diagnostica configuracion, clave y acceso a GitHub")
+    p_doctor.add_argument("--config", help="Ruta alternativa del archivo de configuración")
+    p_doctor.add_argument("--network", action="store_true", help="Probar tambien contra la API real de GitHub")
+    p_doctor.set_defaults(func=_run_doctor)
+
+    p_who = sub.add_parser("whoami", help="Comprueba con GitHub real usando un token personal")
+    p_who.add_argument("--token", help="Token personal (o define GTM_TOKEN). Nunca se muestra")
+    p_who.set_defaults(func=_run_whoami)
+
+    p_init = sub.add_parser("init", help="Crea un config.json de plantilla")
+    p_init.add_argument("--app-id", help="App ID de la GitHub App")
+    p_init.add_argument("--key-path", help="Ruta del archivo .pem de la clave privada")
+    p_init.add_argument("--dir", help="Directorio destino (por defecto el de configuracion)")
+    p_init.add_argument("--force", action="store_true", help="Sobrescribir si ya existe")
+    p_init.set_defaults(func=_run_init)
+
+    p_login = sub.add_parser("login", help="Inicia sesion en GitHub con el navegador (device flow)")
+    p_login.add_argument("--client-id", help="Client ID de la OAuth App (o GHM_OAUTH_CLIENT_ID)")
+    p_login.add_argument("--scope", help="Scopes solicitados (por defecto: minimos)")
+    p_login.set_defaults(func=_run_login)
+
+    p_logout = sub.add_parser("logout", help="Cierra la sesion guardada eliminando el token local")
+    p_logout.set_defaults(func=_run_logout)
+
+    return parser
+
+
+def _run_login(args: argparse.Namespace, deps: dict) -> int:
+    import os as _os
+
+    if "token_signer" in deps and deps["token_signer"] is None:
+        _require_signer(deps)
+    client_id = getattr(args, "client_id", None) or _os.environ.get("GHM_OAUTH_CLIENT_ID")
+    if not client_id:
+        raise UsageError(
+            "CONFIG_ERROR",
+            "Falta el client_id de la OAuth App. Pásalo con --client-id o define GHM_OAUTH_CLIENT_ID",
+        )
+    login_use_case = deps["login_use_case"]
+    scope = getattr(args, "scope", None) or ""
+    token = login_use_case.execute(client_id, scope=scope)
+    # El token se expone al agente solo cuando se pide; aquí solo se notifica.
+    _emit_json({
+        "schema": "gtm/v1",
+        "ok": True,
+        "data": {
+            "logged_in": True,
+            "hint": "Sesión guardada de forma segura; ya puedes usar 'gtm whoami' sin pasar --token",
+        },
+    })
+    return 0
+
+
+def _run_logout(args: argparse.Namespace, deps: dict) -> int:
+    del args
+    session_store = deps.get("session_store")
+    if session_store is not None:
+        session_store.clear()
+    return _emit_json({"schema": "gtm/v1", "ok": True, "data": {"logged_out": True}})
+
+
+def _run_platform(args: argparse.Namespace, deps: dict) -> int:
+    del args
+    use_case = deps["platform_use_case"]
+    return _emit_json(use_case.execute())
+
+
+def _require_signer(deps: dict) -> None:
+    """Falla con error de configuración si falta la dependencia de firma."""
+    if deps.get("token_signer") is None:
+        raise UsageError(
+            "CONFIG_ERROR",
+            "Falta la dependencia de firma (PyJWT/cryptography). Instálala con: pip install PyJWT cryptography",
+        )
+
+
+def _load_config(args: argparse.Namespace, deps: dict) -> dict:
+    return deps["config_store"].load(getattr(args, "config", None))
+
+
+def _run_app_verify(args: argparse.Namespace, deps: dict) -> int:
+    _require_signer(deps)
+    return _emit_json(deps["app_verify_use_case"].execute(_load_config(args, deps)))
+
+
+def _run_app_installations(args: argparse.Namespace, deps: dict) -> int:
+    _require_signer(deps)
+    return _emit_json(deps["app_installations_use_case"].execute(_load_config(args, deps)))
+
+
+def _run_doctor(args: argparse.Namespace, deps: dict) -> int:
+    # El doctor captura sus propios fallos: nunca debe lanzar una traza.
+    # Le pasamos la ruta de configuración; él se encarga de cargarla o de
+    # cargar la de por defecto, y de reportar el fallo sin romper.
+    payload = deps["doctor_use_case"].execute(
+        config=None,
+        check_network=bool(getattr(args, "network", False)),
+        config_path=getattr(args, "config", None),
+    )
+    _emit_json(payload)
+    return 0 if payload.get("ok") else EXIT_USAGE_OR_CONFIG
+
+
+def _run_whoami(args: argparse.Namespace, deps: dict) -> int:
+    token = getattr(args, "token", None) or os.environ.get("GTM_TOKEN")
+    if not token and deps.get("session_store") is not None:
+        token = deps["session_store"].load()
+    if not token:
+        raise UsageError(
+            "CONFIG_ERROR",
+            "Falta el token personal. Usa --token, define GTM_TOKEN o ejecuta 'gtm login'",
+        )
+    return _emit_json(deps["whoami_use_case"].execute(token))
+
+
+def _run_init(args: argparse.Namespace, deps: dict) -> int:
+    target_dir = Path(getattr(args, "dir", None)) if getattr(args, "dir", None) else Path(deps["config_dir"])
+    target_dir.mkdir(parents=True, exist_ok=True)
+    target = target_dir / "config.json"
+    if target.exists() and not getattr(args, "force", False):
+        raise UsageError("CONFIG_ERROR", f"Ya existe {target}. Usa --force para sobrescribirlo")
+    app_id = getattr(args, "app_id", None) or "<APP_ID>"
+    key_path = getattr(args, "key_path", None) or "<RUTA_A_LA_CLAVE.pem>"
+    target.write_text(
+        json.dumps({"app_id": app_id, "private_key_path": key_path}, ensure_ascii=False, indent=2) + "\n",
+        encoding="utf-8",
+    )
+    return _emit_json({
+        "schema": "gtm/v1",
+        "ok": True,
+        "data": {"config_path": str(target),
+                 "next_step": "Edita el archivo con tu App ID y la ruta del .pem; después: gtm doctor --network"},
+    })
+
+
+def run(argv: list[str] | None = None, deps: dict | None = None) -> int:
+    """Punto de entrada de la CLI.
+
+    Parámetros:
+        argv: argumentos de línea de comandos. Debe dejar sin consumir
+            la subida de los subcomandos.
+        deps: dependencias inyectadas (usados por la raíz de composición).
+    """
+    if deps is None:
+        raise InternalError("Dependencias de la CLI no inyectadas")
+
+    global _STDOUT, _STDERR
+    _STDOUT = deps.get("stdout", sys.stdout)
+    _STDERR = deps.get("stderr", sys.stderr)
+
+    argv = argv if argv is not None else sys.argv[1:]
+    parser = build_parser()
+
+    try:
+        args = parser.parse_args(argv)
+    except SystemExit as exc:
+        # argparse finaliza con código 2 ante errores de argumentos y con
+        # 0 ante petición de ayuda. Normalizamos el primero a EXIT_USAGE_OR_CONFIG.
+        if exc.code == 2:
+            return _emit_error(UsageError("INVALID_ARGUMENT", "Argumentos inválidos"))
+        if exc.code == 0:
+            return EXIT_OK
+        return EXIT_INTERNAL
+
+    try:
+        return int(args.func(args, deps))
+    except AppError as exc:
+        return _emit_error(exc)
+    except Exception as exc:  # pragma: no cover
+        # No exponer detalles internos ni secretos.
+        return _emit_error(InternalError(f"Error interno: {type(exc).__name__}"))
