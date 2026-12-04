@@ -132,7 +132,12 @@ Consulta el archivo [LICENSE](LICENSE) para conocer los términos completos.
 | Verificación SHA-256 y aprovisionamiento seguro (`tools`) | Implementado |
 | CI multiplataforma (`ubuntu-latest` y `windows-latest`) | Configurado (`.github/workflows/ci.yml`) |
 | Compatibilidad con Git local (comprobación de instalación, descarga opcional, instalación opcional y configuración opcional) | En roadmap |
-| Pruebas automatizadas | **81 en verde** (69 unitarias, 8 integración, 4 conformidad) |
+| Pruebas automatizadas | **83 en verde** (71 unitarias, 8 integración, 4 conformidad) |
+
+### Resultados medidos (ahorro y seguridad)
+
+- **Ahorro de tokens y tiempo ([benchmark_tokens.md](docs/PRUEBAS/benchmark_tokens.md)):** en flujo de agente pasa de **7666 → 495 tokens** (**93.54 % de ahorro**) y de **166.82 s → 15.98 s** estimados (**90.42 % más rápido**).
+- **Auditoría de seguridad ([auditoria_seguridad.md](docs/PRUEBAS/auditoria_seguridad.md)):** cifrado DPAPI/`0600`, TTL local de 1 hora, cero secretos en JSON/logs/argumentos, aislamiento por host (`https://github.com`) y protección SHA-256 + anti-ZipSlip verificados por pruebas automatizadas.
 
 ---
 

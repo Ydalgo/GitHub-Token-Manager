@@ -13,17 +13,21 @@ from uuid import uuid4
 from github_token_manager.application.use_cases import (
     CreateInstallationTokenUseCase,
     ExecWithSessionUseCase,
+    GitCredentialUseCase,
     LoginUseCase,
     RevokeInstallationTokenUseCase,
     StartSessionUseCase,
     WhoAmIUseCase,
 )
+from github_token_manager.errors import UsageError
 from github_token_manager.infrastructure.session_store import (
     FileInstallationTokenCache,
     FileSessionStore,
     ProjectBindingStore,
+    normalize_profile,
 )
 from github_token_manager.infrastructure.storage import JsonFileConfigStore
+from github_token_manager.infrastructure.tools import download_and_install
 from github_token_manager.presentation.cli import run
 
 _TMP_ROOT = Path(__file__).resolve().parents[2] / "tmp_tests"
@@ -298,6 +302,36 @@ class SecurityAndF2Test(unittest.TestCase):
         )
         self.assertTrue(json.loads(out_un.getvalue())["data"]["unbound"])
         self.assertIsNone(binding_store.resolve_profile(sub_dir))
+
+    def test_auditoria_seguridad_perfiles_hosts_y_urls(self) -> None:
+        import os
+
+        # 1. Perfiles rechazan path traversal e inyecciones.
+        for bad in ("../otro", "a/b", "a\\b", "perfil con espacios", "ñandú"):
+            with self.assertRaises(UsageError):
+                normalize_profile(bad)
+
+        # 2. Descargas rechazan protocolos inseguros (HTTP remoto, file://, ftp://).
+        for bad_url in ("http://ejemplo.com/a.zip", "file:///C:/Windows/win.ini", "ftp://ejemplo.com/a.zip"):
+            with self.assertRaises(UsageError):
+                download_and_install(bad_url, "0" * 64, self.dir)
+
+        # 3. git-credential nunca entrega el token a hosts o protocolos ajenos a https://github.com.
+        uc = GitCredentialUseCase(_MemorySessionStore("tok-secreto"))
+        for attrs in (
+            {"protocol": "http", "host": "github.com"},
+            {"protocol": "https", "host": "evil-github.com"},
+            {"protocol": "https", "host": "github.com.attacker.tld"},
+            {"protocol": "https", "host": "gitlab.com"},
+        ):
+            self.assertIsNone(uc.execute("get", attrs))
+
+        # 4. Caché F2 en Windows no almacena el token en texto plano.
+        cache = FileInstallationTokenCache(str(self.dir))
+        cache.save_entry({"token": "ghs_SECRETO_EN_CACHE", "expires_at": "2099-01-01T00:00:00Z"})
+        if os.name == "nt":
+            raw = (self.dir / "app_token_cache.dat").read_bytes()
+            self.assertNotIn(b"ghs_SECRETO_EN_CACHE", raw)
 
 
 if __name__ == "__main__":

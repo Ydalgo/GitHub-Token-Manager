@@ -6,8 +6,9 @@ Registro cronológico inverso de los cambios relevantes del proyecto. El resumen
 
 | Área | Cambio | Estado |
 |---|---|---|
-| Benchmark | `herramientas/benchmark_tokens.py` y `docs/PRUEBAS/benchmark_tokens.md` (93.54 % de ahorro medido) | Verificado |
-| Pruebas | Suite completa con 82 pruebas (70 unitarias, 8 integración, 4 conformidad) | En verde |
+| Benchmark | `herramientas/benchmark_tokens.py` y `docs/PRUEBAS/benchmark_tokens.md` (93.54 % tokens / 90.42 % tiempo) | Verificado |
+| Seguridad | `docs/PRUEBAS/auditoria_seguridad.md` y batería ampliada en `tests/unit/test_security.py` | Verificado |
+| Pruebas | Suite completa con 83 pruebas (71 unitarias, 8 integración, 4 conformidad) | En verde |
 
 ## 2026-12-04 — Caducidad local de sesión (TTL 1 hora) y roadmap Git local
 
