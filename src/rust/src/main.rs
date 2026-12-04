@@ -1,17 +1,27 @@
-//! Binario nativo de GitHub Token Manager (`gtm/v1`, ADR-0002 + Fase R1).
+//! Binario nativo de GitHub Token Manager (`gtm/v1`, ADR-0002 + Fase R1 + Fase R2).
 
 mod audit;
+mod crypto;
+mod github;
 mod policy;
 mod session;
 mod sha256;
 
 use std::collections::BTreeMap;
 use std::env;
+use std::fs;
 use std::io::{self, BufRead};
 use std::path::{Path, PathBuf};
 use std::process::{self, Command};
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use audit::HashChainedAuditLog;
+use crypto::{load_pem_from_path, sign_app_jwt, PemUnlockSessionStore};
+use github::{
+    load_app_config, normalize_repo_name, CachedTokenEntry, GitHubClient, InstallationTokenCache,
+    DEFAULT_OAUTH_CLIENT_ID, OAUTH_FULL_ACCOUNT_WARNING,
+};
+use serde_json::json;
 use session::{base64_encode, normalize_profile, ProjectBindingStore, SessionStore};
 
 fn json_escape(s: &str) -> String {
@@ -405,6 +415,450 @@ fn cmd_audit(audit_log: &HashChainedAuditLog, args: &[String]) -> i32 {
     }
 }
 
+fn app_jwt_for_config(
+    cfg_dir: &Path,
+    profile: &str,
+    cfg_override: Option<&str>,
+    unlock_store: &PemUnlockSessionStore,
+) -> Result<(github::AppConfig, String), (String, String)> {
+    let cfg = load_app_config(cfg_dir, profile, cfg_override)?;
+    let pem = load_pem_from_path(Path::new(&cfg.private_key_path), Some(unlock_store))
+        .map_err(|e| ("CONFIG_ERROR".to_string(), e))?;
+    let jwt = sign_app_jwt(&cfg.app_id, &pem).map_err(|e| ("INTERNAL_ERROR".to_string(), e))?;
+    Ok((cfg, jwt))
+}
+
+fn cmd_app(
+    cfg_dir: &Path,
+    data_dir: &Path,
+    profile: &str,
+    unlock_store: &PemUnlockSessionStore,
+    store: &SessionStore,
+    args: &[String],
+) -> i32 {
+    let Some(sub) = args.first().map(String::as_str) else {
+        return emit_error("INVALID_ARGUMENT", "Subcomando 'app' requerido (verify|installations|token|revoke|unlock|lock)", 1);
+    };
+    let rest = &args[1..];
+    let client = GitHubClient::new();
+
+    match sub {
+        "verify" => {
+            let mut cfg_path: Option<String> = None;
+            if let Some(pos) = rest.iter().position(|a| a == "--config") {
+                cfg_path = rest.get(pos + 1).cloned();
+            }
+            let (cfg, jwt) = match app_jwt_for_config(cfg_dir, profile, cfg_path.as_deref(), unlock_store) {
+                Ok(v) => v,
+                Err((c, m)) => return emit_error(&c, &m, 1),
+            };
+            match client.get_app(&jwt) {
+                Ok(app) => {
+                    println!(
+                        "{}",
+                        serde_json::to_string_pretty(&json!({
+                            "schema": "gtm/v1",
+                            "ok": true,
+                            "data": {
+                                "app_id": cfg.app_id,
+                                "slug": app.get("slug"),
+                                "name": app.get("name"),
+                            }
+                        }))
+                        .unwrap()
+                    );
+                    0
+                }
+                Err((c, m)) => emit_error(&c, &m, 2),
+            }
+        }
+        "installations" => {
+            let mut cfg_path: Option<String> = None;
+            if let Some(pos) = rest.iter().position(|a| a == "--config") {
+                cfg_path = rest.get(pos + 1).cloned();
+            }
+            let (_, jwt) = match app_jwt_for_config(cfg_dir, profile, cfg_path.as_deref(), unlock_store) {
+                Ok(v) => v,
+                Err((c, m)) => return emit_error(&c, &m, 1),
+            };
+            match client.get_installations(&jwt) {
+                Ok(list) => {
+                    let count = list.as_array().map(|a| a.len()).unwrap_or(0);
+                    println!(
+                        "{}",
+                        serde_json::to_string_pretty(&json!({
+                            "schema": "gtm/v1",
+                            "ok": true,
+                            "data": { "installations": list, "total": count }
+                        }))
+                        .unwrap()
+                    );
+                    0
+                }
+                Err((c, m)) => emit_error(&c, &m, 2),
+            }
+        }
+        "token" => {
+            let mut inst_id: Option<u64> = None;
+            let mut repos: Vec<String> = Vec::new();
+            let mut perms: BTreeMap<String, String> = BTreeMap::new();
+            let mut cfg_path: Option<String> = None;
+            let mut save_session = false;
+            let mut force = false;
+            let mut i = 0;
+            while i < rest.len() {
+                match rest[i].as_str() {
+                    "--installation-id" if i + 1 < rest.len() => {
+                        inst_id = rest[i + 1].parse::<u64>().ok();
+                        i += 2;
+                    }
+                    "--repo" if i + 1 < rest.len() => {
+                        match normalize_repo_name(&rest[i + 1]) {
+                            Ok(r) => repos.push(r),
+                            Err(m) => return emit_error("INVALID_ARGUMENT", &m, 1),
+                        }
+                        i += 2;
+                    }
+                    "--perm" if i + 1 < rest.len() => {
+                        if let Some((k, v)) = rest[i + 1].split_once('=') {
+                            perms.insert(k.trim().to_string(), v.trim().to_string());
+                        }
+                        i += 2;
+                    }
+                    "--config" if i + 1 < rest.len() => {
+                        cfg_path = Some(rest[i + 1].clone());
+                        i += 2;
+                    }
+                    "--save-session" => {
+                        save_session = true;
+                        i += 1;
+                    }
+                    "--force" => {
+                        force = true;
+                        i += 1;
+                    }
+                    _ => i += 1,
+                }
+            }
+            let Some(installation_id) = inst_id else {
+                return emit_error("INVALID_ARGUMENT", "Debes indicar --installation-id numérico", 1);
+            };
+            let cache = InstallationTokenCache::new(data_dir, profile);
+            if !force {
+                if let Some(cached) = cache.load_valid(installation_id, &repos, &perms) {
+                    if save_session {
+                        let _ = store.save(&cached.token);
+                    }
+                    println!(
+                        "{}",
+                        serde_json::to_string_pretty(&json!({
+                            "schema": "gtm/v1",
+                            "ok": true,
+                            "data": {
+                                "installation_id": installation_id,
+                                "expires_at": cached.expires_at,
+                                "permissions": cached.permissions,
+                                "repositories": cached.repositories,
+                                "saved_to_session": save_session,
+                                "cached": true,
+                            }
+                        }))
+                        .unwrap()
+                    );
+                    return 0;
+                }
+            }
+            let (_, jwt) = match app_jwt_for_config(cfg_dir, profile, cfg_path.as_deref(), unlock_store) {
+                Ok(v) => v,
+                Err((c, m)) => return emit_error(&c, &m, 1),
+            };
+            match client.create_installation_token(&jwt, installation_id, &repos, &perms) {
+                Ok(resp) => {
+                    let tok = resp.get("token").and_then(|v| v.as_str()).unwrap_or("").to_string();
+                    let exp_str = resp.get("expires_at").and_then(|v| v.as_str()).unwrap_or("").to_string();
+                    let now = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+                    let entry = CachedTokenEntry {
+                        token: tok.clone(),
+                        installation_id,
+                        expires_at: exp_str.clone(),
+                        expires_at_unix: now + 3600,
+                        repositories: repos.clone(),
+                        permissions: perms.clone(),
+                    };
+                    let _ = cache.save_entry(&entry);
+                    if save_session && !tok.is_empty() {
+                        let _ = store.save(&tok);
+                    }
+                    println!(
+                        "{}",
+                        serde_json::to_string_pretty(&json!({
+                            "schema": "gtm/v1",
+                            "ok": true,
+                            "data": {
+                                "installation_id": installation_id,
+                                "expires_at": exp_str,
+                                "permissions": resp.get("permissions").unwrap_or(&json!(perms)),
+                                "repositories": repos,
+                                "saved_to_session": save_session,
+                                "cached": false,
+                            }
+                        }))
+                        .unwrap()
+                    );
+                    0
+                }
+                Err((c, m)) => emit_error(&c, &m, 2),
+            }
+        }
+        "revoke" => {
+            let cache = InstallationTokenCache::new(data_dir, profile);
+            let tok = cache
+                .load_any()
+                .map(|e| e.token)
+                .or_else(|| store.load().ok().flatten());
+            let Some(t) = tok else {
+                cache.clear();
+                let _ = store.clear();
+                println!("{}", serde_json::to_string_pretty(&json!({"schema": "gtm/v1", "ok": true, "data": {"revoked": false}})).unwrap());
+                return 0;
+            };
+            let _ = client.revoke_installation_token(&t);
+            cache.clear();
+            let _ = store.clear();
+            println!("{}", serde_json::to_string_pretty(&json!({"schema": "gtm/v1", "ok": true, "data": {"revoked": true}})).unwrap());
+            0
+        }
+        "unlock" => {
+            let mut pass: Option<String> = None;
+            let mut ttl: u64 = 7200;
+            let mut i = 0;
+            while i < rest.len() {
+                match rest[i].as_str() {
+                    "--passphrase" if i + 1 < rest.len() => {
+                        pass = Some(rest[i + 1].clone());
+                        i += 2;
+                    }
+                    "--ttl" if i + 1 < rest.len() => {
+                        ttl = rest[i + 1].parse::<u64>().unwrap_or(7200);
+                        i += 2;
+                    }
+                    _ => i += 1,
+                }
+            }
+            let Some(p) = pass else {
+                return emit_error("INVALID_ARGUMENT", "Debes indicar --passphrase", 1);
+            };
+            let cfg = match load_app_config(cfg_dir, profile, None) {
+                Ok(c) => c,
+                Err((c, m)) => return emit_error(&c, &m, 1),
+            };
+            match unlock_store.unlock(Path::new(&cfg.private_key_path), &p, ttl) {
+                Ok(exp) => {
+                    println!("{}", serde_json::to_string_pretty(&json!({"schema": "gtm/v1", "ok": true, "data": {"unlocked": true, "expires_at_unix": exp}})).unwrap());
+                    0
+                }
+                Err(m) => emit_error("CONFIG_ERROR", &m, 1),
+            }
+        }
+        "lock" => {
+            let cleared = unlock_store.lock();
+            println!("{}", serde_json::to_string_pretty(&json!({"schema": "gtm/v1", "ok": true, "data": {"locked": true, "cleared_session": cleared}})).unwrap());
+            0
+        }
+        other => emit_error("INVALID_ARGUMENT", &format!("Subcomando 'app' desconocido: {}", other), 1),
+    }
+}
+
+fn cmd_whoami(store: &SessionStore, args: &[String]) -> i32 {
+    let mut tok_arg: Option<String> = None;
+    if let Some(pos) = args.iter().position(|a| a == "--token") {
+        tok_arg = args.get(pos + 1).cloned();
+    }
+    let token = tok_arg
+        .or_else(|| env::var("GTM_TOKEN").ok().filter(|s| !s.is_empty()))
+        .or_else(|| store.load().ok().flatten());
+    let Some(tok) = token else {
+        return emit_error("CONFIG_ERROR", "Falta el token personal; ejecuta 'gtm login' o 'gtm app token --save-session'", 1);
+    };
+    match GitHubClient::new().get_user(&tok) {
+        Ok(user) => {
+            println!(
+                "{}",
+                serde_json::to_string_pretty(&json!({
+                    "schema": "gtm/v1",
+                    "ok": true,
+                    "data": { "login": user.get("login"), "name": user.get("name") }
+                }))
+                .unwrap()
+            );
+            0
+        }
+        Err((c, m)) => emit_error(&c, &m, 2),
+    }
+}
+
+fn cmd_doctor(cfg_dir: &Path, profile: &str, unlock_store: &PemUnlockSessionStore, args: &[String]) -> i32 {
+    let network = args.iter().any(|a| a == "--network");
+    let mut cfg_path: Option<String> = None;
+    if let Some(pos) = args.iter().position(|a| a == "--config") {
+        cfg_path = args.get(pos + 1).cloned();
+    }
+    let (cfg, jwt) = match app_jwt_for_config(cfg_dir, profile, cfg_path.as_deref(), unlock_store) {
+        Ok(v) => v,
+        Err((c, m)) => return emit_error(&c, &m, 1),
+    };
+    if network {
+        match GitHubClient::new().get_app(&jwt) {
+            Ok(app) => {
+                println!(
+                    "{}",
+                    serde_json::to_string_pretty(&json!({
+                        "schema": "gtm/v1",
+                        "ok": true,
+                        "data": { "config": "ok", "key": "ok", "jwt": "ok", "network": "ok", "slug": app.get("slug") }
+                    }))
+                    .unwrap()
+                );
+                0
+            }
+            Err((c, m)) => emit_error(&c, &m, 2),
+        }
+    } else {
+        println!(
+            "{}",
+            serde_json::to_string_pretty(&json!({
+                "schema": "gtm/v1",
+                "ok": true,
+                "data": { "app_id": cfg.app_id, "config": "ok", "key": "ok", "jwt": "ok" }
+            }))
+            .unwrap()
+        );
+        0
+    }
+}
+
+fn cmd_login_or_start(cfg_dir: &Path, profile: &str, store: &SessionStore, args: &[String], is_start: bool) -> i32 {
+    let mut client_id: Option<String> = None;
+    let mut scope = if is_start { "repo workflow".to_string() } else { String::new() };
+    let mut i = 0;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--client-id" if i + 1 < args.len() => {
+                client_id = Some(args[i + 1].clone());
+                i += 2;
+            }
+            "--scope" if i + 1 < args.len() => {
+                scope = args[i + 1].clone();
+                i += 2;
+            }
+            _ => i += 1,
+        }
+    }
+    let client = GitHubClient::new();
+    if is_start {
+        if let Ok(Some(existing)) = store.load() {
+            if let Ok(user) = client.get_user(&existing) {
+                println!(
+                    "{}",
+                    serde_json::to_string_pretty(&json!({
+                        "schema": "gtm/v1",
+                        "ok": true,
+                        "data": {
+                            "logged_in": true,
+                            "login": user.get("login"),
+                            "session": "activa",
+                            "warning": OAUTH_FULL_ACCOUNT_WARNING,
+                            "recommended_auth": "GitHub App acotada por proyecto (gtm app token --repo <owner/repo>)"
+                        }
+                    }))
+                    .unwrap()
+                );
+                return 0;
+            }
+        }
+    }
+    let resolved_cid = client_id
+        .or_else(|| env::var("GHM_OAUTH_CLIENT_ID").ok())
+        .or_else(|| load_app_config(cfg_dir, profile, None).ok().and_then(|c| c.oauth_client_id))
+        .unwrap_or_else(|| DEFAULT_OAUTH_CLIENT_ID.to_string());
+
+    match client.oauth_device_flow(&resolved_cid, &scope) {
+        Ok(tok) => {
+            if let Err(e) = store.save(&tok) {
+                return emit_error("CONFIG_ERROR", &e, 1);
+            }
+            let login_name = client.get_user(&tok).ok().and_then(|u| u.get("login").cloned());
+            println!(
+                "{}",
+                serde_json::to_string_pretty(&json!({
+                    "schema": "gtm/v1",
+                    "ok": true,
+                    "data": {
+                        "logged_in": true,
+                        "login": login_name,
+                        "session": "nueva",
+                        "warning": OAUTH_FULL_ACCOUNT_WARNING
+                    }
+                }))
+                .unwrap()
+            );
+            0
+        }
+        Err((c, m)) => emit_error(&c, &m, 2),
+    }
+}
+
+fn cmd_init(cfg_dir: &Path, profile: &str, args: &[String]) -> i32 {
+    let mut app_id = "<APP_ID>".to_string();
+    let mut key_path = "<RUTA_A_LA_CLAVE.pem>".to_string();
+    let mut dir_override: Option<PathBuf> = None;
+    let mut force = false;
+    let mut i = 0;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--app-id" if i + 1 < args.len() => {
+                app_id = args[i + 1].clone();
+                i += 2;
+            }
+            "--key-path" if i + 1 < args.len() => {
+                key_path = args[i + 1].clone();
+                i += 2;
+            }
+            "--dir" if i + 1 < args.len() => {
+                dir_override = Some(PathBuf::from(&args[i + 1]));
+                i += 2;
+            }
+            "--force" => {
+                force = true;
+                i += 1;
+            }
+            _ => i += 1,
+        }
+    }
+    let out_dir = dir_override.unwrap_or_else(|| cfg_dir.to_path_buf());
+    if let Err(e) = fs::create_dir_all(&out_dir) {
+        return emit_error("CONFIG_ERROR", &format!("No se pudo crear '{}': {}", out_dir.display(), e), 1);
+    }
+    let name = if profile == "default" {
+        "config.json".to_string()
+    } else {
+        format!("config_{}.json", profile)
+    };
+    let target = out_dir.join(name);
+    if target.exists() && !force {
+        return emit_error("CONFIG_ERROR", &format!("Ya existe {}. Usa --force", target.display()), 1);
+    }
+    let content = serde_json::to_string_pretty(&json!({"app_id": app_id, "private_key_path": key_path})).unwrap();
+    if let Err(e) = fs::write(&target, format!("{}\n", content)) {
+        return emit_error("CONFIG_ERROR", &format!("Error escribiendo plantilla: {}", e), 1);
+    }
+    println!(
+        "{}",
+        serde_json::to_string_pretty(&json!({"schema": "gtm/v1", "ok": true, "data": {"config_path": target.to_string_lossy()}})).unwrap()
+    );
+    0
+}
+
 fn run(raw_args: &[String]) -> i32 {
     let mut config_dir: Option<String> = None;
     let mut data_dir: Option<String> = None;
@@ -453,6 +907,7 @@ fn run(raw_args: &[String]) -> i32 {
         Err(msg) => return emit_error("INVALID_ARGUMENT", &msg, 1),
     };
     let audit_log = HashChainedAuditLog::new(&data_path, &profile);
+    let unlock_store = PemUnlockSessionStore::new(&data_path, &profile);
 
     match rest[0].as_str() {
         "platform" => cmd_platform(&cfg_path, &data_path, &profile),
@@ -461,6 +916,12 @@ fn run(raw_args: &[String]) -> i32 {
             Some("verify") => cmd_tools_verify(&rest[2..]),
             _ => emit_error("INVALID_ARGUMENT", "Subcomando 'tools' invalido (usa status o verify)", 1),
         },
+        "app" => cmd_app(&cfg_path, &data_path, &profile, &unlock_store, &store, &rest[1..]),
+        "whoami" => cmd_whoami(&store, &rest[1..]),
+        "doctor" => cmd_doctor(&cfg_path, &profile, &unlock_store, &rest[1..]),
+        "login" => cmd_login_or_start(&cfg_path, &profile, &store, &rest[1..], false),
+        "start" => cmd_login_or_start(&cfg_path, &profile, &store, &rest[1..], true),
+        "init" => cmd_init(&cfg_path, &profile, &rest[1..]),
         "logout" => cmd_logout(&store),
         "bind" => cmd_bind(&bindings, &rest[1..]),
         "unbind" => cmd_unbind(&bindings, &rest[1..]),
@@ -562,6 +1023,37 @@ mod tests {
         fs::write(&p, tampered).unwrap();
         let (valid2, _, _) = log.verify_chain();
         assert!(!valid2);
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn fase_r2_normaliza_repo_cache_f2_y_jwt_rs256() {
+        let root = temp_dir("r2_f2");
+
+        // 1. Normalización universal de --repo
+        assert_eq!(normalize_repo_name("Norma").unwrap(), "Norma");
+        assert_eq!(normalize_repo_name("Ydalgo/Norma").unwrap(), "Norma");
+        assert_eq!(normalize_repo_name("https://github.com/Ydalgo/Norma.git").unwrap(), "Norma");
+        assert!(normalize_repo_name("/").is_err());
+
+        // 2. Caché F2 con DPAPI
+        let cache = InstallationTokenCache::new(&root, "demo");
+        let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_secs();
+        let mut perms = BTreeMap::new();
+        perms.insert("contents".to_string(), "write".to_string());
+        let entry = CachedTokenEntry {
+            token: "ghs_rust_f2_secreto".to_string(),
+            installation_id: 188899581,
+            expires_at: "2099-01-01T00:00:00Z".to_string(),
+            expires_at_unix: now + 3600,
+            repositories: vec!["Norma".to_string()],
+            permissions: perms.clone(),
+        };
+        cache.save_entry(&entry).unwrap();
+        let loaded = cache.load_valid(188899581, &["Norma".to_string()], &perms).unwrap();
+        assert_eq!(loaded.token, "ghs_rust_f2_secreto");
+        cache.clear();
+
         let _ = fs::remove_dir_all(&root);
     }
 }

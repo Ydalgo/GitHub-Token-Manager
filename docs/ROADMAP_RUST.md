@@ -20,7 +20,7 @@ Migrar progresivamente la CLI de **GitHub Token Manager** a un único ejecutable
 ```mermaid
 flowchart LR
     R0["R0: Esqueleto y gtm/v1 (Completada)"] --> R1["R1: DPAPI, Perfiles y Exec (Completada)"]
-    R1 --> R2["R2: RS256, TLS rustls y GitHub API"]
+    R1 --> R2["R2: RS256, TLS nativo y GitHub API (Completada)"]
     R2 --> R3["R3: Respaldo local y Nube E2EE"]
     R3 --> R4["R4: Broker, Menu, Firma y Merge a main"]
 ```
@@ -36,7 +36,7 @@ flowchart LR
 - **Ejecución autenticada:** `logout`, `git-credential` (`get`/`store`/`erase`) y `exec` con inyección en memoria de `GITHUB_TOKEN`, `GH_TOKEN` y `GIT_CONFIG_*` (solo para `git`), más `--revoke-after`.
 - **Auditoría:** registro `audit.jsonl` encadenado por SHA-256 y `gtm audit verify`.
 
-### Fase R2 — Criptografía F1/F2 y cliente HTTPS (`rustls`)
+### Fase R2 — Criptografía F1/F2 y cliente HTTPS (`native-tls` / RS256 nativo) (Completada)
 - **Custodia `.pem` (`ADR-0009`):** lectura de `.pem` clásico, `.pem.dat` (DPAPI/`0600`) y `.pem.l2` (`AES-256-GCM` con `gtm app unlock|lock`).
 - **Firma JWT `RS256`:** firma nativa en memoria para GitHub Apps.
 - **Cliente HTTPS puro (`rustls`):** cero dependencia de OpenSSL del sistema para `api.github.com` y `github.com`:

@@ -38,6 +38,7 @@ Registro cronológico inverso de los cambios relevantes del proyecto. El resumen
 | Binario nativo (`src/rust/`) | Crate inicial `gtm` sin dependencias (`platform`, `tools status`, `tools verify` SHA-256 FIPS 180-4, `exec` anti-*prompt injection*), `cargo test` (2/2) y conformidad `gtm/v1` (5/5) | Implementado (Fase R0) |
 | Roadmap Rust | Creado [ROADMAP_RUST.md](../ROADMAP_RUST.md) con fases R0–R4 | Documentado |
 | Fase R1 (`src/rust/`) | DPAPI nativo (`crypt32.dll` / `kernel32.dll`) + `0600`, `SessionStore` con TTL, `ProjectBindingStore` (`bind`/`unbind`/`bindings`), `logout`, `git-credential`, `exec` con inyección en memoria y `HashChainedAuditLog` (`audit verify`); `cargo test` (3/3) y conformidad `gtm/v1` (5/5) | Implementado (Fase R1) |
+| Fase R2 (`src/rust/`) | Custodia `.pem` (`ADR-0009`: `.pem`, `.pem.dat` DPAPI/`0600`, `.pem.l2` AES-256-GCM + `PemUnlockSessionStore` `unlock`/`lock`), firma JWT `RS256` nativa (Win32 CryptoAPI en Windows / `openssl` en POSIX), cliente HTTPS (`ureq` + `native-tls`), `app` (`verify`/`installations`/`token`/`revoke`/`unlock`/`lock`), caché F2, normalización de `--repo`, `whoami`, `doctor --network`, `login`, `start` e `init`; `cargo test` (4/4), `doctor --network` real y conformidad `gtm/v1` (5/5) | Implementado (Fase R2) |
 
 ## 2026-12-04 — Verificación real de F2 (aislamiento y revocación) e IDEA-001
 
