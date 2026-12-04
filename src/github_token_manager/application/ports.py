@@ -124,3 +124,93 @@ class InstallationTokenCache(abc.ABC):
     @abc.abstractmethod
     def clear(self) -> None:
         """Elimina la entrada en caché."""
+
+
+class BackupManager(abc.ABC):
+    """Gestiona las copias locales append-only y la recuperación (ADR-0007)."""
+
+    @abc.abstractmethod
+    def get_config(self) -> dict:
+        """Devuelve la configuración actual de copias y retención."""
+
+    @abc.abstractmethod
+    def configure(
+        self,
+        short_enabled: bool | None = None,
+        long_enabled: bool | None = None,
+        short_ttl_days: int | None = None,
+        long_ttl_days: int | None = None,
+        max_size_mb: int | None = None,
+    ) -> dict:
+        """Actualiza la configuración de copias y devuelve el estado con avisos."""
+
+    @abc.abstractmethod
+    def ensure_backup_before_destructive(
+        self,
+        repo_dir: str,
+        reason: str,
+        env: dict[str, str] | None = None,
+        require_remote: bool = False,
+    ) -> dict:
+        """Sincroniza e inmutabiliza una instantánea antes de una operación destructiva."""
+
+    @abc.abstractmethod
+    def status(self, repo_dir: str | None = None) -> dict:
+        """Devuelve estado y avisos activos del sistema de respaldo."""
+
+    @abc.abstractmethod
+    def stats(self, repo_dir: str | None = None) -> dict:
+        """Devuelve métricas detalladas de instantáneas y espacio para la IA."""
+
+    @abc.abstractmethod
+    def list_snapshots(self, repo_dir: str | None = None, tier: str | None = None) -> dict:
+        """Lista las instantáneas disponibles en copia corta y larga."""
+
+    @abc.abstractmethod
+    def inspect_snapshot(self, snapshot_id: str, repo_dir: str | None = None) -> dict:
+        """Inspecciona ramas, tags y metadatos de una instantánea concreta."""
+
+    @abc.abstractmethod
+    def diff_snapshot(self, snapshot_id: str, path: str | None = None, repo_dir: str | None = None) -> dict:
+        """Compara una instantánea frente al estado actual del repositorio."""
+
+    @abc.abstractmethod
+    def restore_snapshot(
+        self,
+        snapshot_id: str,
+        target_dir: str | None = None,
+        path: str | None = None,
+        branch: str | None = None,
+        push_to: str | None = None,
+        repo_dir: str | None = None,
+        env: dict[str, str] | None = None,
+    ) -> dict:
+        """Restaura parcial o totalmente desde una instantánea sin borrarla."""
+
+    @abc.abstractmethod
+    def install_hooks(self, repo_dir: str | None = None, force: bool = False) -> dict:
+        """Instala hooks locales ligeros (.git/hooks/pre-push) en el repositorio."""
+
+    @abc.abstractmethod
+    def uninstall_hooks(self, repo_dir: str | None = None) -> dict:
+        """Elimina los hooks locales gestionados por GTM."""
+
+
+class CloudBackupProvider(abc.ABC):
+    """Puerto futuro para replicación cifrada en almacenamiento en la nube (ADR-0008 / IDEA-002)."""
+
+    @abc.abstractmethod
+    def provider_name(self) -> str:
+        """Identificador del proveedor (ej. s3, gdrive, onedrive)."""
+
+    @abc.abstractmethod
+    def upload_encrypted_bundle(self, encrypted_path: str, remote_key: str) -> dict:
+        """Sube un paquete ya cifrado en cliente sin exponer claves ni contenido en claro."""
+
+    @abc.abstractmethod
+    def list_remote_bundles(self, prefix: str) -> list[dict]:
+        """Lista paquetes cifrados disponibles en el destino remoto."""
+
+    @abc.abstractmethod
+    def download_encrypted_bundle(self, remote_key: str, dest_path: str) -> dict:
+        """Descarga un paquete cifrado para su descifrado y verificación local."""

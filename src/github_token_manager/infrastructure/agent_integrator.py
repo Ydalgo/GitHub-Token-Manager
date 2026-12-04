@@ -50,6 +50,9 @@ def _skill_markdown(launcher: str) -> str:
         f"   - Ejecuta `{launcher} bind <perfil>` en la carpeta del proyecto.\n"
         "5. Antes de colaborar en un proyecto externo (commit / PR):\n"
         f"   - Ejecuta `{launcher} git contrib-check`: si `dco_detected` es `true`, usa `git commit -s`; si `cla_detected` es `true`, detente y pide al usuario que firme el CLA personalmente (nunca firmes un CLA legal en su nombre).\n"
+        "6. Respaldo automático y recuperación ante errores (`gtm backup`):\n"
+        f"   - Antes de comandos destructivos en `exec -- ...`, `gtm` guarda instantáneas locales *append-only* (`short` y `long`).\n"
+        f"   - Si borras o sustituyes código por error, consulta `{launcher} backup status` / `{launcher} backup list`, inspecciona con `backup diff --snapshot <ID> --path <RUTA>` y recupera el fichero sin pedir ayuda humana con `{launcher} backup restore --snapshot <ID> --path <RUTA>`.\n"
     )
 
 

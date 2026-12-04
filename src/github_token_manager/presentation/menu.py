@@ -35,6 +35,8 @@ def run_menu(
         output_fn("10. Estado de herramientas y runtime (tools)")
         output_fn("11. Instalar conector en agentes IA (Antigravity, Claude, Codex, Cursor, OpenCode, DSH)")
         output_fn("12. Compatibilidad con Git local (comprobar / instalar / configurar)")
+        output_fn("13. Copias de seguridad y recuperacion (backup)")
+        output_fn("14. Asistente inicial guiado (crear GitHub App con 1 clic y copias)")
         output_fn("0. Salir")
 
         try:
@@ -47,6 +49,7 @@ def run_menu(
 
         try:
             if choice == "1":
+                output_fn("AVISO: OAuth completo afecta a TODA tu cuenta. Se recomienda GitHub App por proyecto (opcion 9).")
                 _print_result(output_fn, deps["start_use_case"].execute(scope="repo workflow"))
             elif choice == "2":
                 store = deps.get("session_store")
@@ -98,8 +101,12 @@ def run_menu(
                 _handle_agent_integration(deps, input_fn, output_fn)
             elif choice == "12":
                 _handle_local_git(deps, input_fn, output_fn)
+            elif choice == "13":
+                _handle_backup(deps, input_fn, output_fn)
+            elif choice == "14":
+                _handle_setup(deps, input_fn, output_fn)
             else:
-                output_fn("Opcion no valida. Elige un numero del 0 al 12.")
+                output_fn("Opcion no valida. Elige un numero del 0 al 14.")
         except AppError as exc:
             output_fn(f"Error ({exc.code}): {exc.message}")
 
@@ -197,3 +204,53 @@ def _handle_local_git(
         sha = input_fn("Resumen SHA-256 (64 hex): ").strip()
         if url and sha:
             _print_result(output_fn, uc.install(url, sha))
+
+
+def _handle_backup(deps: dict, input_fn: Callable[[str], str], output_fn: Callable[[str], None]) -> None:
+    uc = deps.get("backup_use_case")
+    if uc is None:
+        output_fn("Gestor de copias no disponible.")
+        return
+    output_fn("1) Ver estado y estadisticas  2) Listar instantaneas  3) Configurar copias  4) Restaurar")
+    sub = input_fn("Elige accion [1]: ").strip() or "1"
+    if sub == "1":
+        _print_result(output_fn, uc.stats())
+    elif sub == "2":
+        _print_result(output_fn, uc.list_snapshots())
+    elif sub == "3":
+        short_in = input_fn("Copia corta (on/off, vacio=sin cambios): ").strip().lower()
+        long_in = input_fn("Copia larga (on/off, vacio=sin cambios): ").strip().lower()
+        _print_result(
+            output_fn,
+            uc.configure(
+                short_enabled=True if short_in == "on" else (False if short_in == "off" else None),
+                long_enabled=True if long_in == "on" else (False if long_in == "off" else None),
+            ),
+        )
+    elif sub == "4":
+        snap = input_fn("ID de instantanea: ").strip()
+        path = input_fn("Ruta parcial a recuperar (vacio=repositorio completo): ").strip() or None
+        target = input_fn("Directorio destino (vacio=actual si es parcial): ").strip() or None
+        _print_result(output_fn, uc.restore_snapshot(snap, target_dir=target, path=path))
+    else:
+        output_fn("Accion no valida.")
+
+
+def _handle_setup(deps: dict, input_fn: Callable[[str], str], output_fn: Callable[[str], None]) -> None:
+    uc = deps.get("setup_use_case")
+    if uc is None:
+        output_fn("Asistente de configuracion no disponible.")
+        return
+    output_fn("Se recomienda GitHub App acotada por proyecto frente a OAuth completo (toda la cuenta).")
+    mode = input_fn("1) Crear GitHub App con 1 clic (navegador)  2) Introducir App ID y .pem manual [1]: ").strip() or "1"
+    short_in = input_fn("Activar copia corta (7d)? [S/n]: ").strip().lower()
+    long_in = input_fn("Activar copia larga (45d)? [S/n]: ").strip().lower()
+    short_enabled = False if short_in == "n" else True
+    long_enabled = False if long_in == "n" else True
+    if mode == "1":
+        name = input_fn("Nombre para tu GitHub App [gtm-proyecto]: ").strip() or "gtm-proyecto"
+        _print_result(output_fn, uc.execute(manifest=True, app_name=name, short_enabled=short_enabled, long_enabled=long_enabled))
+    else:
+        app_id = input_fn("App ID: ").strip()
+        key_path = input_fn("Ruta al archivo .pem: ").strip()
+        _print_result(output_fn, uc.execute(app_id=app_id, key_path=key_path, short_enabled=short_enabled, long_enabled=long_enabled))

@@ -19,3 +19,6 @@ Cuando necesites ejecutar `git push`, `git pull`, `git fetch`, `git clone` o `gh
    - Ejecuta `"<GTM_DIR>\lanzador.cmd" bind <perfil>` en la carpeta del proyecto.
 5. Antes de colaborar en un proyecto externo (commit / PR):
    - Ejecuta `"<GTM_DIR>\lanzador.cmd" git contrib-check`: si `dco_detected` es `true`, usa `git commit -s`; si `cla_detected` es `true`, detente y pide al usuario que firme el CLA personalmente (nunca firmes un CLA legal en su nombre).
+6. Respaldo automático y recuperación ante errores (`gtm backup`):
+   - Antes de comandos destructivos en `exec -- ...`, `gtm` guarda instantáneas locales *append-only* (`short` y `long`).
+   - Si borras o sustituyes código por error, consulta `backup status`, `backup stats` o `backup list`, compara con `backup diff --snapshot <ID> --path <RUTA>` y recupera el fichero de forma autónoma con `backup restore --snapshot <ID> --path <RUTA>` (o `--target <DIR>` / `--push-to <REMOTO>` si es un repo completo).

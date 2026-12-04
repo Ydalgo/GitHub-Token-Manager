@@ -5,7 +5,7 @@
 - **Título:** Asistente guiado y automático para creación e inicialización de GitHub App (F2)
 - **Identificador:** IDEA-001
 - **Fecha de propuesta:** 2026-12-04
-- **Estado:** Pendiente
+- **Estado:** Implementada
 - **Prioridad estimada:** Alta
 - **Área del sistema afectada:** Experiencia de usuario (CLI / menú interactivo) y configuración inicial de F2
 - **Módulo relacionado:** `application/use_cases.py`, `presentation/cli.py`, `presentation/menu.py`
@@ -82,8 +82,8 @@ Añadir un comando o asistente guiado (por ejemplo `gtm app setup` o una ampliac
 - **Condiciones para pasar a planificación / implementación:** aprobación del propietario del proyecto para priorizar la mejora de onboarding de F2.
 - **Preguntas pendientes:**
   - ¿El flujo Manifest debe preguntar al usuario si desea visibilidad `public` (*Any account*) o `private` (*Only on this account*) antes de abrir GitHub?
-- **Evolución de la idea:** registrada inicialmente tras la puesta en marcha real de F2 con `App ID: 6053554`.
-- **Decisión final:** Pendiente
+- **Evolución de la idea:** implementada mediante flujo *GitHub App Manifest* (`infrastructure/app_manifest.py`), `SetupUseCase`, `gtm setup` y opción 14 en `menu.py`.
+- **Decisión final:** Aprobada
 - **Fecha de decisión:** 2026-12-04
-- **Documento técnico asociado:** Pendiente de creación al pasar a desarrollo
-- **Referencias vinculadas:** [ADR-0006](../../DECISIONES/ADR-0006-almacenamiento-sesion-y-perfiles.md), [Estrategia de pruebas](../../PRUEBAS/estrategia_pruebas.md)
+- **Documento técnico asociado:** [ADR-0007](../../DECISIONES/ADR-0007-respaldo-local-append-only-y-privilegio-minimo.md) (`gtm setup` y preferencia GitHub App)
+- **Referencias vinculadas:** [ADR-0006](../../DECISIONES/ADR-0006-almacenamiento-sesion-y-perfiles.md), [Estrategia de pruebas](../../PRUEBAS/estrategia_pruebas.md), `tests/unit/test_backup.py`

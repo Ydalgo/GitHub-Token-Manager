@@ -76,6 +76,8 @@ Este proyecto centraliza esas operaciones y ofrece una solución reutilizable, i
 ## 4. Seguridad
 
 - Almacenamiento cifrado con **Windows DPAPI** (`CryptProtectData` / `CryptUnprotectData`) y archivos con permisos `0600` en POSIX, siempre fuera del repositorio, con **caducidad local automática de 1 hora** (`GTM_SESSION_TTL`, `3600 s` por defecto).
+- **Preferencia por mínimo privilegio (GitHub App por proyecto):** aunque el inicio de sesión OAuth (`start` / `login`) es muy cómodo para empezar rápido, otorga acceso sobre **toda tu cuenta de GitHub** (todos tus repositorios). Para trabajo habitual con agentes o proyectos concretos, **se recomienda usar siempre GitHub App acotada** (`gtm app token --repo <owner/repo> --perm contents=write`).
+- **Doble copia local *append-only* (`gtm backup`):** antes de comandos destructivos (`git push --force`, `git reset --hard`, `gh repo delete`, etc.) en `gtm exec`, se sincronizan de forma transparente dos copias independientes (`short.git` 7d y `long.git` 45d, configurables), con recuperación total o parcial de ficheros para agentes de IA y humanos ([ADR-0007](docs/DECISIONES/ADR-0007-respaldo-local-append-only-y-privilegio-minimo.md)).
 - Ningún secreto (tokens, JWT ni claves `.pem`) se imprime en `stdout`, `stderr`, payloads JSON ni mensajes de error.
 - Principio de mínimo privilegio en tokens de instalación por repositorio y permiso.
 - Inyección de `GIT_CONFIG_*` restringida exclusivamente a invocaciones de `git`.

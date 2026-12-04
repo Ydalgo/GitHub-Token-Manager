@@ -2,6 +2,14 @@
 
 Registro cronológico inverso de los cambios relevantes del proyecto. El resumen de cambios se mantiene en el [CHANGELOG.md](../../CHANGELOG.md) de la raíz.
 
+## 2026-12-04 — Propuesta ADR-0007 (respaldo local append-only) e IDEA-002 (nube cifrada)
+
+| Área | Cambio | Estado |
+|---|---|---|
+| Decisiones | Implementado [ADR-0007](../DECISIONES/ADR-0007-respaldo-local-append-only-y-privilegio-minimo.md) (`domain/backup_policy.py`, `infrastructure/backup_store.py`, `BackupUseCase`, barrera en `exec`, `gtm backup *`, opción 13 en menú, avisos OAuth completo y pruebas en `tests/unit/test_backup.py`) | Implementado |
+| Mejoras 1–6 | Integración `gtm backup` en `agent_integrator.py` y `SKILL.md`; asistente `gtm setup` + App Manifest (`app_manifest.py`, opción 14 en menú); confirmación `--confirm-destructive` para `gh * delete`; cuota `max_size_mb` y `free_disk_bytes`; hooks `install-hooks`/`uninstall-hooks`; y [ADR-0008](../DECISIONES/ADR-0008-respaldo-remoto-nube-cifrado.md) + puerto `CloudBackupProvider` | Implementado / Propuesto (ADR-0008) |
+| Ideas futuras | Registrada [IDEA-002](../IDEAS/PENDIENTES/IDEA-002-respaldo-remoto-nube-cifrado.md) para replicación cifrada en nube (Google Drive, AWS S3, OneDrive) | Registrado |
+
 ## 2026-12-04 — Verificación real de F2 (aislamiento y revocación) e IDEA-001
 
 | Área | Cambio | Estado |

@@ -107,6 +107,11 @@ def build_parser() -> argparse.ArgumentParser:
     p_git_cred.set_defaults(func=_run_git_credential)
 
     p_exec = sub.add_parser("exec", help="Ejecuta un comando con la sesion de GitHub inyectada")
+    p_exec.add_argument(
+        "--confirm-destructive",
+        action="store_true",
+        help="Confirma explicitamente comandos criticos de cuenta (ej. gh repo delete)",
+    )
     p_exec.add_argument("cmd", nargs=argparse.REMAINDER, help="Comando a ejecutar (p. ej. -- git push origin main)")
     p_exec.set_defaults(func=_run_exec)
 
@@ -188,6 +193,72 @@ def build_parser() -> argparse.ArgumentParser:
     p_git_contrib.add_argument("--dir", help="Carpeta del repositorio (por defecto la actual)")
     p_git_contrib.set_defaults(func=_run_git_contrib_check)
 
+    p_backup = sub.add_parser("backup", help="Copias locales append-only, estadisticas y recuperacion (ADR-0007)")
+    bkp_sub = p_backup.add_subparsers(dest="backup_command", required=True)
+
+    p_bkp_status = bkp_sub.add_parser("status", help="Estado y avisos activos de las copias de seguridad")
+    p_bkp_status.add_argument("--repo-dir", help="Carpeta del repositorio (por defecto la actual)")
+    p_bkp_status.set_defaults(func=_run_backup_status)
+
+    p_bkp_stats = bkp_sub.add_parser("stats", help="Estadisticas de instantaneas y espacio para agentes IA")
+    p_bkp_stats.add_argument("--repo-dir", help="Carpeta del repositorio (por defecto la actual)")
+    p_bkp_stats.set_defaults(func=_run_backup_stats)
+
+    p_bkp_cfg = bkp_sub.add_parser("config", help="Activa/desactiva copias corta y larga o ajusta caducidad")
+    p_bkp_cfg.add_argument("--short", choices=["on", "off"], help="Activar o desactivar copia corta")
+    p_bkp_cfg.add_argument("--long", choices=["on", "off"], help="Activar o desactivar copia larga")
+    p_bkp_cfg.add_argument("--short-ttl", type=int, help="Dias de retencion de copia corta")
+    p_bkp_cfg.add_argument("--long-ttl", type=int, help="Dias de retencion de copia larga")
+    p_bkp_cfg.add_argument("--max-mb", type=int, help="Cuota maxima recomendada en MB")
+    p_bkp_cfg.set_defaults(func=_run_backup_config)
+
+    p_bkp_snap = bkp_sub.add_parser("snapshot", help="Crea una instantanea manual inmediata")
+    p_bkp_snap.add_argument("--repo-dir", help="Carpeta del repositorio (por defecto la actual)")
+    p_bkp_snap.set_defaults(func=_run_backup_snapshot)
+
+    p_bkp_ihooks = bkp_sub.add_parser("install-hooks", help="Instala hook pre-push local para respaldo automatico")
+    p_bkp_ihooks.add_argument("--repo-dir", help="Carpeta del repositorio (por defecto la actual)")
+    p_bkp_ihooks.add_argument("--force", action="store_true", help="Reemplazar hook pre-push existente")
+    p_bkp_ihooks.set_defaults(func=_run_backup_install_hooks)
+
+    p_bkp_uhooks = bkp_sub.add_parser("uninstall-hooks", help="Elimina el hook pre-push gestionado por GTM")
+    p_bkp_uhooks.add_argument("--repo-dir", help="Carpeta del repositorio (por defecto la actual)")
+    p_bkp_uhooks.set_defaults(func=_run_backup_uninstall_hooks)
+
+    p_bkp_list = bkp_sub.add_parser("list", help="Lista las instantaneas disponibles")
+    p_bkp_list.add_argument("--repo-dir", help="Carpeta del repositorio (por defecto la actual)")
+    p_bkp_list.add_argument("--tier", choices=["short", "long"], help="Filtrar por tipo de copia")
+    p_bkp_list.set_defaults(func=_run_backup_list)
+
+    p_bkp_inspect = bkp_sub.add_parser("inspect", help="Inspecciona una instantanea concreta")
+    p_bkp_inspect.add_argument("--snapshot", required=True, help="ID de la instantanea")
+    p_bkp_inspect.add_argument("--repo-dir", help="Carpeta del repositorio (por defecto la actual)")
+    p_bkp_inspect.set_defaults(func=_run_backup_inspect)
+
+    p_bkp_diff = bkp_sub.add_parser("diff", help="Compara una instantanea contra el estado actual")
+    p_bkp_diff.add_argument("--snapshot", required=True, help="ID de la instantanea")
+    p_bkp_diff.add_argument("--path", help="Filtrar por fichero o carpeta")
+    p_bkp_diff.add_argument("--repo-dir", help="Carpeta del repositorio (por defecto la actual)")
+    p_bkp_diff.set_defaults(func=_run_backup_diff)
+
+    p_bkp_restore = bkp_sub.add_parser("restore", help="Recupera ficheros, ramas o repositorio desde una instantanea")
+    p_bkp_restore.add_argument("--snapshot", required=True, help="ID de la instantanea")
+    p_bkp_restore.add_argument("--path", help="Recuperacion parcial de un fichero o carpeta")
+    p_bkp_restore.add_argument("--target", help="Directorio destino para restaurar")
+    p_bkp_restore.add_argument("--branch", help="Rama concreta a restaurar")
+    p_bkp_restore.add_argument("--push-to", help="Remoto destino para restaurar ramas o repositorio completo")
+    p_bkp_restore.add_argument("--repo-dir", help="Carpeta del repositorio (por defecto la actual)")
+    p_bkp_restore.set_defaults(func=_run_backup_restore)
+
+    p_setup = sub.add_parser("setup", help="Asistente guiado de primera configuracion (GitHub App y copias)")
+    p_setup.add_argument("--manifest", action="store_true", help="Crea la GitHub App con 1 clic en el navegador")
+    p_setup.add_argument("--name", default="gtm-proyecto", help="Nombre de la GitHub App a crear")
+    p_setup.add_argument("--app-id", help="App ID si ya creaste la GitHub App")
+    p_setup.add_argument("--key-path", help="Ruta al archivo .pem si ya creaste la GitHub App")
+    p_setup.add_argument("--short", choices=["on", "off"], help="Activar o desactivar copia corta")
+    p_setup.add_argument("--long", choices=["on", "off"], help="Activar o desactivar copia larga")
+    p_setup.set_defaults(func=_run_setup)
+
     return parser
 
 
@@ -249,7 +320,11 @@ def _run_exec(args: argparse.Namespace, deps: dict) -> int:
     if cmd and cmd[0] == "--":
         cmd = cmd[1:]
     token = os.environ.get("GTM_TOKEN")
-    return deps["exec_use_case"].execute(cmd, token=token)
+    return deps["exec_use_case"].execute(
+        cmd,
+        token=token,
+        confirm_destructive=bool(getattr(args, "confirm_destructive", False)),
+    )
 
 
 def _run_start(args: argparse.Namespace, deps: dict) -> int:
@@ -444,6 +519,101 @@ def _run_init(args: argparse.Namespace, deps: dict) -> int:
         "data": {"config_path": str(target),
                  "next_step": "Edita el archivo con tu App ID y la ruta del .pem; después: gtm doctor --network"},
     })
+
+
+def _run_backup_status(args: argparse.Namespace, deps: dict) -> int:
+    return _emit_json(deps["backup_use_case"].status(repo_dir=getattr(args, "repo_dir", None)))
+
+
+def _run_backup_stats(args: argparse.Namespace, deps: dict) -> int:
+    return _emit_json(deps["backup_use_case"].stats(repo_dir=getattr(args, "repo_dir", None)))
+
+
+def _run_backup_config(args: argparse.Namespace, deps: dict) -> int:
+    short_arg = getattr(args, "short", None)
+    long_arg = getattr(args, "long", None)
+    return _emit_json(
+        deps["backup_use_case"].configure(
+            short_enabled=None if short_arg is None else (short_arg == "on"),
+            long_enabled=None if long_arg is None else (long_arg == "on"),
+            short_ttl_days=getattr(args, "short_ttl", None),
+            long_ttl_days=getattr(args, "long_ttl", None),
+            max_size_mb=getattr(args, "max_mb", None),
+        )
+    )
+
+
+def _run_backup_snapshot(args: argparse.Namespace, deps: dict) -> int:
+    return _emit_json(deps["backup_use_case"].snapshot(repo_dir=getattr(args, "repo_dir", None)))
+
+
+def _run_backup_install_hooks(args: argparse.Namespace, deps: dict) -> int:
+    return _emit_json(
+        deps["backup_use_case"].install_hooks(
+            repo_dir=getattr(args, "repo_dir", None),
+            force=bool(getattr(args, "force", False)),
+        )
+    )
+
+
+def _run_backup_uninstall_hooks(args: argparse.Namespace, deps: dict) -> int:
+    return _emit_json(deps["backup_use_case"].uninstall_hooks(repo_dir=getattr(args, "repo_dir", None)))
+
+
+def _run_backup_list(args: argparse.Namespace, deps: dict) -> int:
+    return _emit_json(
+        deps["backup_use_case"].list_snapshots(
+            repo_dir=getattr(args, "repo_dir", None),
+            tier=getattr(args, "tier", None),
+        )
+    )
+
+
+def _run_backup_inspect(args: argparse.Namespace, deps: dict) -> int:
+    return _emit_json(
+        deps["backup_use_case"].inspect_snapshot(
+            args.snapshot,
+            repo_dir=getattr(args, "repo_dir", None),
+        )
+    )
+
+
+def _run_backup_diff(args: argparse.Namespace, deps: dict) -> int:
+    return _emit_json(
+        deps["backup_use_case"].diff_snapshot(
+            args.snapshot,
+            path=getattr(args, "path", None),
+            repo_dir=getattr(args, "repo_dir", None),
+        )
+    )
+
+
+def _run_backup_restore(args: argparse.Namespace, deps: dict) -> int:
+    return _emit_json(
+        deps["backup_use_case"].restore_snapshot(
+            args.snapshot,
+            target_dir=getattr(args, "target", None),
+            path=getattr(args, "path", None),
+            branch=getattr(args, "branch", None),
+            push_to=getattr(args, "push_to", None),
+            repo_dir=getattr(args, "repo_dir", None),
+        )
+    )
+
+
+def _run_setup(args: argparse.Namespace, deps: dict) -> int:
+    short_arg = getattr(args, "short", None)
+    long_arg = getattr(args, "long", None)
+    return _emit_json(
+        deps["setup_use_case"].execute(
+            manifest=bool(getattr(args, "manifest", False)),
+            app_name=getattr(args, "name", "gtm-proyecto"),
+            app_id=getattr(args, "app_id", None),
+            key_path=getattr(args, "key_path", None),
+            short_enabled=None if short_arg is None else (short_arg == "on"),
+            long_enabled=None if long_arg is None else (long_arg == "on"),
+        )
+    )
 
 
 def run(argv: list[str] | None = None, deps: dict | None = None) -> int:

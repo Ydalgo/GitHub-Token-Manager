@@ -14,6 +14,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from github_token_manager.application.ports import (
+    BackupManager,
     Clock,
     ConfigStore,
     GitHubApiClient,
@@ -23,6 +24,11 @@ from github_token_manager.application.ports import (
     SessionStore,
     SystemInfoProvider,
     TokenSigner,
+)
+from github_token_manager.domain.backup_policy import (
+    OAUTH_FULL_ACCOUNT_WARNING,
+    is_destructive_command,
+    requires_explicit_confirmation,
 )
 from github_token_manager.errors import AuthError, UsageError
 
@@ -205,6 +211,7 @@ class LoginUseCase:
         self._session_store = session_store
 
     def execute(self, client_id: str, scope: str = "") -> str:
+        self._notify(OAUTH_FULL_ACCOUNT_WARNING)
         code_info = self._oauth.request_device_code(client_id, scope)
 
         required = ("device_code", "user_code", "verification_uri", "expires_in", "interval")
@@ -300,8 +307,9 @@ class ListInstallationsUseCase:
 class GitCredentialUseCase:
     """Provee credenciales de GitHub a `git` mediante el protocolo credential helper."""
 
-    def __init__(self, session_store: SessionStore) -> None:
+    def __init__(self, session_store: SessionStore, backup_manager: BackupManager | None = None) -> None:
         self._session_store = session_store
+        self._backup_manager = backup_manager
 
     def execute(self, action: str, attrs: dict[str, str]) -> dict[str, str] | None:
         if action != "get":
@@ -328,8 +336,9 @@ class ExecWithSessionUseCase:
     `https://github.com` sin invocar `sh -c`.
     """
 
-    def __init__(self, session_store: SessionStore) -> None:
+    def __init__(self, session_store: SessionStore, backup_manager: BackupManager | None = None) -> None:
         self._session_store = session_store
+        self._backup_manager = backup_manager
 
     def build_env(self, base_env: dict[str, str], token: str, is_git: bool = True) -> dict[str, str]:
         env = dict(base_env)
@@ -362,14 +371,33 @@ class ExecWithSessionUseCase:
         runner=subprocess.run,
         base_env: dict[str, str] | None = None,
         token: str | None = None,
+        repo_dir: str | None = None,
+        confirm_destructive: bool = False,
     ) -> int:
         if not command:
             raise UsageError("INVALID_ARGUMENT", "Indica el comando a ejecutar tras 'gtm exec --'")
+        critical, crit_reason = requires_explicit_confirmation(command)
+        if critical and not confirm_destructive:
+            raise UsageError(
+                "CONFIRMATION_REQUIRED",
+                f"Operación crítica de cuenta ({crit_reason}): repite con 'gtm exec --confirm-destructive -- ...'",
+            )
         resolved = token or self._session_store.load()
         if not resolved:
             raise UsageError("CONFIG_ERROR", "No hay sesión guardada; ejecuta 'gtm login' primero")
         is_git = Path(command[0]).stem.lower() == "git"
         env = self.build_env(dict(base_env if base_env is not None else os.environ), resolved, is_git=is_git)
+        if self._backup_manager is not None:
+            destructive, reason = is_destructive_command(command)
+            if destructive:
+                bin_stem = Path(command[0]).stem.lower()
+                require_remote = (bin_stem == "gh") or (bin_stem == "git" and "push" in [c.lower() for c in command[1:]])
+                self._backup_manager.ensure_backup_before_destructive(
+                    repo_dir or os.getcwd(),
+                    reason or "operación destructiva",
+                    env=env,
+                    require_remote=require_remote,
+                )
         completed = runner(command, env=env)
         return int(completed.returncode)
 
@@ -413,6 +441,8 @@ class StartSessionUseCase:
                         "logged_in": True,
                         "login": who["data"].get("login"),
                         "session": "activa",
+                        "warning": OAUTH_FULL_ACCOUNT_WARNING,
+                        "recommended_auth": "GitHub App acotada por proyecto (gtm app token --repo <owner/repo>)",
                     },
                 }
             except AuthError:
@@ -428,6 +458,8 @@ class StartSessionUseCase:
                 "logged_in": True,
                 "login": who["data"].get("login"),
                 "session": "nueva",
+                "warning": OAUTH_FULL_ACCOUNT_WARNING,
+                "recommended_auth": "GitHub App acotada por proyecto (gtm app token --repo <owner/repo>)",
             },
         }
 
@@ -708,3 +740,157 @@ class LocalGitUseCase:
         if self._contrib_checker is None:
             raise UsageError("INTERNAL_ERROR", "Comprobador DCO/CLA no disponible")
         return {"schema": "gtm/v1", "ok": True, "data": self._contrib_checker(repo_dir)}
+
+
+class BackupUseCase:
+    """Gestiona copias locales append-only, estadísticas y recuperación para IA (ADR-0007)."""
+
+    def __init__(self, backup_manager: BackupManager, session_store: SessionStore | None = None) -> None:
+        self._backup = backup_manager
+        self._session_store = session_store
+
+    def status(self, repo_dir: str | None = None) -> dict:
+        data = self._backup.status(repo_dir=repo_dir)
+        if self._session_store is not None and self._session_store.load():
+            warnings = list(data.get("warnings", []))
+            warnings.append({"code": "SESSION_ACTIVE_CHECK", "message": OAUTH_FULL_ACCOUNT_WARNING})
+            data["warnings"] = warnings
+        return {"schema": "gtm/v1", "ok": True, "data": data}
+
+    def stats(self, repo_dir: str | None = None) -> dict:
+        return {"schema": "gtm/v1", "ok": True, "data": self._backup.stats(repo_dir=repo_dir)}
+
+    def configure(
+        self,
+        short_enabled: bool | None = None,
+        long_enabled: bool | None = None,
+        short_ttl_days: int | None = None,
+        long_ttl_days: int | None = None,
+        max_size_mb: int | None = None,
+    ) -> dict:
+        return {
+            "schema": "gtm/v1",
+            "ok": True,
+            "data": self._backup.configure(
+                short_enabled=short_enabled,
+                long_enabled=long_enabled,
+                short_ttl_days=short_ttl_days,
+                long_ttl_days=long_ttl_days,
+                max_size_mb=max_size_mb,
+            ),
+        }
+
+    def snapshot(self, repo_dir: str | None = None, reason: str = "manual") -> dict:
+        return {
+            "schema": "gtm/v1",
+            "ok": True,
+            "data": self._backup.ensure_backup_before_destructive(
+                repo_dir or os.getcwd(), reason, require_remote=False
+            ),
+        }
+
+    def install_hooks(self, repo_dir: str | None = None, force: bool = False) -> dict:
+        return {"schema": "gtm/v1", "ok": True, "data": self._backup.install_hooks(repo_dir=repo_dir, force=force)}
+
+    def uninstall_hooks(self, repo_dir: str | None = None) -> dict:
+        return {"schema": "gtm/v1", "ok": True, "data": self._backup.uninstall_hooks(repo_dir=repo_dir)}
+
+    def list_snapshots(self, repo_dir: str | None = None, tier: str | None = None) -> dict:
+        return {"schema": "gtm/v1", "ok": True, "data": self._backup.list_snapshots(repo_dir=repo_dir, tier=tier)}
+
+    def inspect_snapshot(self, snapshot_id: str, repo_dir: str | None = None) -> dict:
+        return {"schema": "gtm/v1", "ok": True, "data": self._backup.inspect_snapshot(snapshot_id, repo_dir=repo_dir)}
+
+    def diff_snapshot(self, snapshot_id: str, path: str | None = None, repo_dir: str | None = None) -> dict:
+        return {
+            "schema": "gtm/v1",
+            "ok": True,
+            "data": self._backup.diff_snapshot(snapshot_id, path=path, repo_dir=repo_dir),
+        }
+
+    def restore_snapshot(
+        self,
+        snapshot_id: str,
+        target_dir: str | None = None,
+        path: str | None = None,
+        branch: str | None = None,
+        push_to: str | None = None,
+        repo_dir: str | None = None,
+    ) -> dict:
+        return {
+            "schema": "gtm/v1",
+            "ok": True,
+            "data": self._backup.restore_snapshot(
+                snapshot_id=snapshot_id,
+                target_dir=target_dir,
+                path=path,
+                branch=branch,
+                push_to=push_to,
+                repo_dir=repo_dir,
+            ),
+        }
+
+
+class SetupUseCase:
+    """Asistente de primera configuración sin fricción (IDEA-001 + ADR-0007)."""
+
+    def __init__(
+        self,
+        config_dir: str | Path,
+        profile: str,
+        manifest_wizard,
+        backup_manager: BackupManager | None = None,
+    ) -> None:
+        self._config_dir = Path(config_dir)
+        self._profile = profile
+        self._manifest_wizard = manifest_wizard
+        self._backup = backup_manager
+
+    def execute(
+        self,
+        manifest: bool = False,
+        app_name: str = "gtm-proyecto",
+        app_id: str | None = None,
+        key_path: str | None = None,
+        short_enabled: bool | None = None,
+        long_enabled: bool | None = None,
+    ) -> dict:
+        app_result: dict | None = None
+        if manifest:
+            app_result = self._manifest_wizard(app_name, self._config_dir, self._profile)
+        elif app_id and key_path:
+            self._config_dir.mkdir(parents=True, exist_ok=True)
+            cfg_name = f"config_{self._profile}.json" if self._profile != "default" else "config.json"
+            cfg_path = self._config_dir / cfg_name
+            import json as _json
+
+            cfg_path.write_text(
+                _json.dumps({"app_id": app_id.strip(), "private_key_path": key_path.strip()}, ensure_ascii=False, indent=2)
+                + "\n",
+                encoding="utf-8",
+            )
+            app_result = {
+                "configured": True,
+                "app_id": app_id.strip(),
+                "config_path": str(cfg_path),
+                "private_key_path": key_path.strip(),
+            }
+
+        backup_result: dict | None = None
+        if self._backup is not None:
+            if short_enabled is not None or long_enabled is not None:
+                backup_result = self._backup.configure(short_enabled=short_enabled, long_enabled=long_enabled)
+            else:
+                backup_result = self._backup.get_config()
+
+        return {
+            "schema": "gtm/v1",
+            "ok": True,
+            "data": {
+                "profile": self._profile,
+                "recommended_auth": "GitHub App acotada por proyecto",
+                "oauth_warning": OAUTH_FULL_ACCOUNT_WARNING,
+                "app_setup": app_result,
+                "backup_config": backup_result,
+            },
+        }
