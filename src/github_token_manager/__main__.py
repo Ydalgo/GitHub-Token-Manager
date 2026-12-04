@@ -10,6 +10,7 @@ from __future__ import annotations
 import os
 import sys
 import webbrowser
+from pathlib import Path
 
 from github_token_manager.application.use_cases import (
     AppVerifyUseCase,
@@ -22,6 +23,8 @@ from github_token_manager.application.use_cases import (
     PlatformInfoUseCase,
     RevokeInstallationTokenUseCase,
     StartSessionUseCase,
+    ToolsStatusUseCase,
+    VerifyIntegrityUseCase,
     WhoAmIUseCase,
 )
 from github_token_manager.infrastructure.oauth import GitHubOAuthDeviceFlow
@@ -30,6 +33,7 @@ from github_token_manager.infrastructure.github_api import UrllibGitHubApiClient
 from github_token_manager.infrastructure.platform import PlatformSystemInfoProvider
 from github_token_manager.infrastructure.session_store import FileInstallationTokenCache, FileSessionStore
 from github_token_manager.infrastructure.storage import FileKeyProvider, JsonFileConfigStore
+from github_token_manager.infrastructure.tools import detect_tool, verify_sha256
 from github_token_manager.presentation.cli import run
 
 
@@ -128,6 +132,11 @@ def main(argv: list[str] | None = None) -> int:
             whoami_use_case,
             config_store=config_store,
         ),
+        "tools_status_use_case": ToolsStatusUseCase(
+            detect_tool,
+            Path(__file__).resolve().parents[2],
+        ),
+        "verify_integrity_use_case": VerifyIntegrityUseCase(verify_sha256),
         "config_dir": info.config_dir,
     }
     return run(argv, deps=deps)

@@ -580,3 +580,40 @@ class RevokeInstallationTokenUseCase:
         if self._session_store is not None and self._session_store.load() == token:
             self._session_store.clear()
         return {"schema": "gtm/v1", "ok": True, "data": {"revoked": True}}
+
+
+class ToolsStatusUseCase:
+    """Informa sobre la disponibilidad de herramientas externas y runtime local."""
+
+    def __init__(self, detector, project_root: Path) -> None:
+        self._detector = detector
+        self._root = project_root
+
+    def execute(self) -> dict:
+        runtime_dir = self._root / "runtime"
+        binarios_dir = self._root / "binarios"
+        tools = {
+            "git": self._detector("git", None),
+            "gh": self._detector("gh", [binarios_dir / "gh.exe", binarios_dir / "gh"]),
+            "python": self._detector("python", [runtime_dir / "python" / "python.exe", runtime_dir / "python" / "bin" / "python3"]),
+        }
+        return {
+            "schema": "gtm/v1",
+            "ok": True,
+            "data": {
+                "tools": tools,
+                "runtime_present": runtime_dir.is_dir(),
+                "binarios_present": binarios_dir.is_dir(),
+            },
+        }
+
+
+class VerifyIntegrityUseCase:
+    """Verifica la integridad SHA-256 de un binario o paquete descargado."""
+
+    def __init__(self, verifier) -> None:
+        self._verifier = verifier
+
+    def execute(self, file_path: str, expected_sha256: str) -> dict:
+        result = self._verifier(file_path, expected_sha256)
+        return {"schema": "gtm/v1", "ok": True, "data": result}

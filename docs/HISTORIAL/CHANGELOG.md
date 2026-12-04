@@ -2,6 +2,14 @@
 
 Registro cronológico inverso de los cambios relevantes del proyecto. El resumen de cambios se mantiene en el [CHANGELOG.md](../../CHANGELOG.md) de la raíz.
 
+## 2026-12-04 — Herramientas externas, verificación SHA-256 y lanzador Ubuntu
+
+| Área | Cambio | Estado |
+|---|---|---|
+| Integridad y herramientas | `infrastructure/tools.py`, `gtm tools status` y `gtm tools verify` (SHA-256) | Implementado |
+| Lanzadores | `lanzador.cmd` y `herramientas/ubuntu/lanzador.sh` con prioridad al runtime embebido (`runtime/python/`) | Implementado |
+| Pruebas | `tests/unit/test_tools.py`: 2 nuevas pruebas; suite completa en 70 | En verde |
+
 ## 2026-12-04 — CI multiplataforma, ADR-0006 y fichas de módulos
 
 | Área | Cambio | Estado |

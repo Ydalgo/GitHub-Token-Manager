@@ -118,6 +118,17 @@ def build_parser() -> argparse.ArgumentParser:
     p_menu = sub.add_parser("menu", help="Abre el menu interactivo con todas las funciones")
     p_menu.set_defaults(func=_run_menu)
 
+    p_tools = sub.add_parser("tools", help="Comprueba herramientas externas e integridad SHA-256")
+    tools_sub = p_tools.add_subparsers(dest="tools_command", required=True)
+
+    p_tools_status = tools_sub.add_parser("status", help="Lista disponibilidad de git, gh, python y runtime")
+    p_tools_status.set_defaults(func=_run_tools_status)
+
+    p_tools_verify = tools_sub.add_parser("verify", help="Verifica el resumen SHA-256 de un archivo")
+    p_tools_verify.add_argument("--file", required=True, help="Ruta del archivo a verificar")
+    p_tools_verify.add_argument("--sha256", required=True, help="Resumen SHA-256 esperado (64 hex)")
+    p_tools_verify.set_defaults(func=_run_tools_verify)
+
     return parser
 
 
@@ -193,6 +204,15 @@ def _run_menu(args: argparse.Namespace, deps: dict) -> int:
     from github_token_manager.presentation.menu import run_menu
 
     return run_menu(deps)
+
+
+def _run_tools_status(args: argparse.Namespace, deps: dict) -> int:
+    del args
+    return _emit_json(deps["tools_status_use_case"].execute())
+
+
+def _run_tools_verify(args: argparse.Namespace, deps: dict) -> int:
+    return _emit_json(deps["verify_integrity_use_case"].execute(args.file, args.sha256))
 
 
 def _run_platform(args: argparse.Namespace, deps: dict) -> int:

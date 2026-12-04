@@ -1,9 +1,12 @@
 @echo off
 setlocal
-set "PYTHONPATH=%~dp0src"
+set "HERE=%~dp0"
+set "PYTHONPATH=%HERE%src"
+set "PYTHON_BIN=python"
+if exist "%HERE%runtime\python\python.exe" set "PYTHON_BIN=%HERE%runtime\python\python.exe"
 if "%~1"=="" (
-    python -m github_token_manager menu
+    "%PYTHON_BIN%" -m github_token_manager menu
 ) else (
-    python -m github_token_manager %*
+    "%PYTHON_BIN%" -m github_token_manager %*
 )
 exit /b %ERRORLEVEL%
