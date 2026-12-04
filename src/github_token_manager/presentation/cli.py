@@ -93,6 +93,10 @@ def build_parser() -> argparse.ArgumentParser:
     p_git_cred.add_argument("action", choices=["get", "store", "erase"], help="Operacion solicitada por git")
     p_git_cred.set_defaults(func=_run_git_credential)
 
+    p_exec = sub.add_parser("exec", help="Ejecuta un comando con la sesion de GitHub inyectada")
+    p_exec.add_argument("cmd", nargs=argparse.REMAINDER, help="Comando a ejecutar (p. ej. -- git push origin main)")
+    p_exec.set_defaults(func=_run_exec)
+
     return parser
 
 
@@ -147,6 +151,14 @@ def _run_git_credential(args: argparse.Namespace, deps: dict) -> int:
         _STDOUT.write("\n")
         _STDOUT.flush()
     return EXIT_OK
+
+
+def _run_exec(args: argparse.Namespace, deps: dict) -> int:
+    cmd = list(getattr(args, "cmd", []) or [])
+    if cmd and cmd[0] == "--":
+        cmd = cmd[1:]
+    token = os.environ.get("GTM_TOKEN")
+    return deps["exec_use_case"].execute(cmd, token=token)
 
 
 def _run_platform(args: argparse.Namespace, deps: dict) -> int:

@@ -10,7 +10,11 @@ import unittest
 from pathlib import Path
 from uuid import uuid4
 
-from github_token_manager.application.use_cases import GitCredentialUseCase, WhoAmIUseCase
+from github_token_manager.application.use_cases import (
+    ExecWithSessionUseCase,
+    GitCredentialUseCase,
+    WhoAmIUseCase,
+)
 from github_token_manager.errors import UsageError
 from github_token_manager.infrastructure.session_store import FileSessionStore
 from github_token_manager.presentation.cli import run
@@ -125,6 +129,43 @@ class CliSessionIntegrationTest(unittest.TestCase):
         deps["stdout"] = out_store
         self.assertEqual(run(["git-credential", "store"], deps=deps), 0)
         self.assertEqual(out_store.getvalue(), "")
+
+    def test_exec_inyecta_token_y_config_git_en_entorno(self) -> None:
+        store = _MemorySessionStore("tok-exec-xyz")
+        captured: dict = {}
+
+        class _Completed:
+            returncode = 0
+
+        def _fake_runner(cmd, env=None):
+            captured["cmd"] = cmd
+            captured["env"] = env
+            return _Completed()
+
+        use_case = ExecWithSessionUseCase(store)
+        rc = use_case.execute(["git", "push", "origin", "main"], runner=_fake_runner, base_env={})
+        self.assertEqual(rc, 0)
+        self.assertEqual(captured["cmd"], ["git", "push", "origin", "main"])
+        env = captured["env"]
+        self.assertEqual(env["GITHUB_TOKEN"], "tok-exec-xyz")
+        self.assertEqual(env["GH_TOKEN"], "tok-exec-xyz")
+        self.assertEqual(env["GIT_CONFIG_COUNT"], "2")
+        self.assertEqual(env["GIT_CONFIG_KEY_0"], "credential.helper")
+        self.assertEqual(env["GIT_CONFIG_VALUE_0"], "")
+        self.assertEqual(env["GIT_CONFIG_KEY_1"], "http.https://github.com/.extraheader")
+        self.assertTrue(env["GIT_CONFIG_VALUE_1"].startswith("AUTHORIZATION: basic "))
+
+    def test_exec_sin_sesion_devuelve_codigo_1(self) -> None:
+        store = _MemorySessionStore(None)
+        err = io.StringIO()
+        deps = {
+            "exec_use_case": ExecWithSessionUseCase(store),
+            "stdout": io.StringIO(),
+            "stderr": err,
+        }
+        code = run(["exec", "--", "git", "status"], deps=deps)
+        self.assertEqual(code, 1)
+        self.assertEqual(json.loads(err.getvalue())["error"]["code"], "CONFIG_ERROR")
 
 
 if __name__ == "__main__":

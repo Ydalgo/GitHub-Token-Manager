@@ -6,6 +6,9 @@ implementaciones concretas ni realizan entrada y salida directamente.
 
 from __future__ import annotations
 
+import base64
+import os
+import subprocess
 import time
 
 from github_token_manager.application.ports import (
@@ -18,7 +21,7 @@ from github_token_manager.application.ports import (
     SystemInfoProvider,
     TokenSigner,
 )
-from github_token_manager.errors import AuthError
+from github_token_manager.errors import AuthError, UsageError
 
 
 class PlatformInfoUseCase:
@@ -311,3 +314,55 @@ class GitCredentialUseCase:
             "username": "x-access-token",
             "password": token,
         }
+
+
+class ExecWithSessionUseCase:
+    """Ejecuta un subproceso inyectando el token de sesión en su entorno.
+
+    Evita exponer el token en argumentos de línea de comandos o archivos en
+    disco: usa variables de entorno (`GITHUB_TOKEN`, `GH_TOKEN`) y la
+    configuración por entorno de Git (`GIT_CONFIG_COUNT`) para autenticar
+    `https://github.com` sin invocar `sh -c`.
+    """
+
+    def __init__(self, session_store: SessionStore) -> None:
+        self._session_store = session_store
+
+    def build_env(self, base_env: dict[str, str], token: str) -> dict[str, str]:
+        env = dict(base_env)
+        env["GITHUB_TOKEN"] = token
+        env["GH_TOKEN"] = token
+        env["GIT_TERMINAL_PROMPT"] = "0"
+
+        basic = base64.b64encode(f"x-access-token:{token}".encode("utf-8")).decode("ascii")
+        try:
+            existing = int(env.get("GIT_CONFIG_COUNT", "0"))
+        except ValueError:
+            existing = 0
+
+        entries = [
+            ("credential.helper", ""),
+            ("http.https://github.com/.extraheader", f"AUTHORIZATION: basic {basic}"),
+        ]
+        for idx, (key, value) in enumerate(entries):
+            pos = existing + idx
+            env[f"GIT_CONFIG_KEY_{pos}"] = key
+            env[f"GIT_CONFIG_VALUE_{pos}"] = value
+        env["GIT_CONFIG_COUNT"] = str(existing + len(entries))
+        return env
+
+    def execute(
+        self,
+        command: list[str],
+        runner=subprocess.run,
+        base_env: dict[str, str] | None = None,
+        token: str | None = None,
+    ) -> int:
+        if not command:
+            raise UsageError("INVALID_ARGUMENT", "Indica el comando a ejecutar tras 'gtm exec --'")
+        resolved = token or self._session_store.load()
+        if not resolved:
+            raise UsageError("CONFIG_ERROR", "No hay sesión guardada; ejecuta 'gtm login' primero")
+        env = self.build_env(dict(base_env if base_env is not None else os.environ), resolved)
+        completed = runner(command, env=env)
+        return int(completed.returncode)

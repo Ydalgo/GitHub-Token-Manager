@@ -13,6 +13,7 @@ import webbrowser
 from github_token_manager.application.use_cases import (
     AppVerifyUseCase,
     DoctorUseCase,
+    ExecWithSessionUseCase,
     GitCredentialUseCase,
     ListInstallationsUseCase,
     LoginUseCase,
@@ -80,6 +81,7 @@ def main(argv: list[str] | None = None) -> int:
         "whoami_use_case": WhoAmIUseCase(github_api=UrllibGitHubApiClient()),
         "session_store": session_store,
         "git_credential_use_case": GitCredentialUseCase(session_store),
+        "exec_use_case": ExecWithSessionUseCase(session_store),
         "login_use_case": LoginUseCase(
             oauth=GitHubOAuthDeviceFlow(),
             notify=lambda msg: print(msg, file=sys.stderr, flush=True),
