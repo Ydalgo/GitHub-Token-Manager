@@ -41,6 +41,7 @@ Además, este directorio contiene documentos generales:
 |---|---|
 | `README.md` | Índice general de documentación. |
 | `ARQUITECTURA.md` | Descripción de la arquitectura general del proyecto. |
+| `ROADMAP_RUST.md` | Hoja de ruta por fases para el binario nativo en Rust (`feat/rust-port`). |
 
 ## 3. Plantillas documentales
 

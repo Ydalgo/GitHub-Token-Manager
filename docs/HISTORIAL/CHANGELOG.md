@@ -31,6 +31,13 @@ Registro cronológico inverso de los cambios relevantes del proyecto. El resumen
 | Niveles 2 y 3 (`ADR-0009`) | `PemUnlockSessionStore` (`.pem.l2` AES-256-GCM + `gtm app unlock|lock`), `broker.py` (`GtmBrokerServer` + `BrokerTokenSigner` + `gtm broker start|status`) y suite en **105 pruebas en verde** | Implementado |
 | Corrección CLI (`--repo`) | `CreateInstallationTokenUseCase` normaliza `owner/repo` o URL `.git` al nombre corto exigido por GitHub (`422` evitado); suite en **106 pruebas en verde** | Implementado |
 
+## 2026-12-04 — Inicio de portabilidad a Rust (`feat/rust-port`)
+
+| Área | Cambio | Estado |
+|---|---|---|
+| Binario nativo (`src/rust/`) | Crate inicial `gtm` sin dependencias (`platform`, `tools status`, `tools verify` SHA-256 FIPS 180-4, `exec` anti-*prompt injection*), `cargo test` (2/2) y conformidad `gtm/v1` (5/5) | Implementado (Fase R0) |
+| Roadmap Rust | Creado [ROADMAP_RUST.md](../ROADMAP_RUST.md) con fases R0–R4 | Documentado |
+
 ## 2026-12-04 — Verificación real de F2 (aislamiento y revocación) e IDEA-001
 
 | Área | Cambio | Estado |
