@@ -13,11 +13,14 @@ from uuid import uuid4
 from github_token_manager.application.use_cases import (
     ExecWithSessionUseCase,
     GitCredentialUseCase,
+    LoginUseCase,
+    StartSessionUseCase,
     WhoAmIUseCase,
 )
-from github_token_manager.errors import UsageError
+from github_token_manager.errors import AuthError, UsageError
 from github_token_manager.infrastructure.session_store import FileSessionStore
 from github_token_manager.presentation.cli import run
+from github_token_manager.presentation.menu import run_menu
 
 _TMP_ROOT = Path(__file__).resolve().parents[2] / "tmp_tests"
 
@@ -166,6 +169,65 @@ class CliSessionIntegrationTest(unittest.TestCase):
         code = run(["exec", "--", "git", "status"], deps=deps)
         self.assertEqual(code, 1)
         self.assertEqual(json.loads(err.getvalue())["error"]["code"], "CONFIG_ERROR")
+
+    def test_start_reutiliza_sesion_activa_o_inicia_login_si_falta(self) -> None:
+        class _Flow:
+            def __init__(self) -> None:
+                self.scopes: list[str] = []
+
+            def request_device_code(self, client_id: str, scope: str = "") -> dict:
+                self.scopes.append(scope)
+                return {
+                    "device_code": "dc-1",
+                    "user_code": "ABCD-1234",
+                    "verification_uri": "https://github.com/login/device",
+                    "expires_in": 900,
+                    "interval": 1,
+                }
+
+            def poll_access_token(self, client_id: str, device_code: str) -> dict:
+                return {"access_token": "tok-nuevo"}
+
+        # 1. Sin sesión -> ejecuta login con scope 'repo' y devuelve session='nueva'.
+        store = _MemorySessionStore(None)
+        flow = _Flow()
+        login_uc = LoginUseCase(flow, notify=lambda m: None, sleep=lambda s: None, session_store=store)
+        start_uc = StartSessionUseCase(store, login_uc, WhoAmIUseCase(_FakeGitHub()))
+        out = io.StringIO()
+        code = run(["start"], deps={"start_use_case": start_uc, "stdout": out, "stderr": io.StringIO()})
+        self.assertEqual(code, 0)
+        payload = json.loads(out.getvalue())
+        self.assertEqual(payload["data"]["session"], "nueva")
+        self.assertEqual(payload["data"]["login"], "ydalgo")
+        self.assertEqual(flow.scopes, ["repo"])
+
+        # 2. Con sesión activa -> reutiliza sin volver a pedir device code.
+        out2 = io.StringIO()
+        code2 = run(["start"], deps={"start_use_case": start_uc, "stdout": out2, "stderr": io.StringIO()})
+        self.assertEqual(code2, 0)
+        self.assertEqual(json.loads(out2.getvalue())["data"]["session"], "activa")
+        self.assertEqual(len(flow.scopes), 1)
+
+    def test_menu_interactivo_ejecuta_opciones_y_sale(self) -> None:
+        class _FakePlatform:
+            def execute(self) -> dict:
+                return {"schema": "gtm/v1", "ok": True, "data": {"os": "Windows"}}
+
+        store = _MemorySessionStore("tok-menu")
+        outputs: list[str] = []
+        choices = iter(["2", "8", "4", "0"])
+        deps = {
+            "session_store": store,
+            "whoami_use_case": WhoAmIUseCase(_FakeGitHub()),
+            "platform_use_case": _FakePlatform(),
+        }
+        rc = run_menu(deps, input_fn=lambda _prompt: next(choices), output_fn=outputs.append)
+        self.assertEqual(rc, 0)
+        joined = "\n".join(outputs)
+        self.assertIn("ydalgo", joined)
+        self.assertIn("Windows", joined)
+        self.assertIn("logged_out", joined)
+        self.assertIsNone(store.load())
 
 
 if __name__ == "__main__":

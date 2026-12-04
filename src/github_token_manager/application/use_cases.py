@@ -366,3 +366,49 @@ class ExecWithSessionUseCase:
         env = self.build_env(dict(base_env if base_env is not None else os.environ), resolved)
         completed = runner(command, env=env)
         return int(completed.returncode)
+
+
+class StartSessionUseCase:
+    """Flujo completo de inicio: reutiliza sesión válida o inicia login."""
+
+    DEFAULT_CLIENT_ID = "Ov23liDwghbsuBIYPj8B"
+
+    def __init__(
+        self,
+        session_store: SessionStore,
+        login_use_case: LoginUseCase,
+        whoami_use_case: WhoAmIUseCase,
+    ) -> None:
+        self._session_store = session_store
+        self._login = login_use_case
+        self._whoami = whoami_use_case
+
+    def execute(self, client_id: str | None = None, scope: str = "repo") -> dict:
+        token = self._session_store.load()
+        if token:
+            try:
+                who = self._whoami.execute(token)
+                return {
+                    "schema": "gtm/v1",
+                    "ok": True,
+                    "data": {
+                        "logged_in": True,
+                        "login": who["data"].get("login"),
+                        "session": "activa",
+                    },
+                }
+            except AuthError:
+                pass
+
+        resolved_client_id = client_id or self.DEFAULT_CLIENT_ID
+        new_token = self._login.execute(resolved_client_id, scope=scope)
+        who = self._whoami.execute(new_token)
+        return {
+            "schema": "gtm/v1",
+            "ok": True,
+            "data": {
+                "logged_in": True,
+                "login": who["data"].get("login"),
+                "session": "nueva",
+            },
+        }

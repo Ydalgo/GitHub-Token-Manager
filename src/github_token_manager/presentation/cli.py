@@ -97,6 +97,14 @@ def build_parser() -> argparse.ArgumentParser:
     p_exec.add_argument("cmd", nargs=argparse.REMAINDER, help="Comando a ejecutar (p. ej. -- git push origin main)")
     p_exec.set_defaults(func=_run_exec)
 
+    p_start = sub.add_parser("start", help="Prepara y verifica la sesion completa en GitHub")
+    p_start.add_argument("--client-id", help="Client ID de la OAuth App (o GHM_OAUTH_CLIENT_ID)")
+    p_start.add_argument("--scope", default="repo", help="Scopes solicitados (por defecto: repo)")
+    p_start.set_defaults(func=_run_start)
+
+    p_menu = sub.add_parser("menu", help="Abre el menu interactivo con todas las funciones")
+    p_menu.set_defaults(func=_run_menu)
+
     return parser
 
 
@@ -159,6 +167,19 @@ def _run_exec(args: argparse.Namespace, deps: dict) -> int:
         cmd = cmd[1:]
     token = os.environ.get("GTM_TOKEN")
     return deps["exec_use_case"].execute(cmd, token=token)
+
+
+def _run_start(args: argparse.Namespace, deps: dict) -> int:
+    client_id = getattr(args, "client_id", None) or os.environ.get("GHM_OAUTH_CLIENT_ID")
+    scope = getattr(args, "scope", None) or "repo"
+    return _emit_json(deps["start_use_case"].execute(client_id=client_id, scope=scope))
+
+
+def _run_menu(args: argparse.Namespace, deps: dict) -> int:
+    del args
+    from github_token_manager.presentation.menu import run_menu
+
+    return run_menu(deps)
 
 
 def _run_platform(args: argparse.Namespace, deps: dict) -> int:

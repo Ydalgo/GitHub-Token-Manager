@@ -1,0 +1,117 @@
+"""Menú interactivo en español para operar GitHub Token Manager sin usar comandos."""
+
+from __future__ import annotations
+
+import json
+import subprocess
+from typing import Callable
+
+from github_token_manager.errors import AppError
+
+
+def _print_result(output_fn: Callable[[str], None], payload: dict) -> None:
+    output_fn(json.dumps(payload, ensure_ascii=False, indent=2))
+
+
+def run_menu(
+    deps: dict,
+    input_fn: Callable[[str], str] = input,
+    output_fn: Callable[[str], None] = print,
+) -> int:
+    """Muestra el menú interactivo con todas las funciones habilitadas."""
+    while True:
+        output_fn("")
+        output_fn("=== GitHub Token Manager ===")
+        output_fn("1. Iniciar o comprobar sesion en GitHub")
+        output_fn("2. Ver usuario conectado (whoami)")
+        output_fn("3. Subir repositorio a GitHub (git push)")
+        output_fn("4. Cerrar sesion guardada (logout)")
+        output_fn("5. Diagnostico del entorno (doctor)")
+        output_fn("6. Verificar GitHub App e instalaciones")
+        output_fn("7. Crear plantilla de configuracion (init)")
+        output_fn("8. Informacion de plataforma (platform)")
+        output_fn("0. Salir")
+
+        try:
+            choice = input_fn("\nElige una opcion: ").strip()
+        except EOFError:
+            return 0
+
+        if choice == "0":
+            return 0
+
+        try:
+            if choice == "1":
+                _print_result(output_fn, deps["start_use_case"].execute(scope="repo"))
+            elif choice == "2":
+                store = deps.get("session_store")
+                token = store.load() if store is not None else None
+                if not token:
+                    output_fn("No hay sesion guardada. Usa la opcion 1 primero.")
+                else:
+                    _print_result(output_fn, deps["whoami_use_case"].execute(token))
+            elif choice == "3":
+                _handle_git_push(deps, input_fn, output_fn)
+            elif choice == "4":
+                store = deps.get("session_store")
+                if store is not None:
+                    store.clear()
+                _print_result(output_fn, {"schema": "gtm/v1", "ok": True, "data": {"logged_out": True}})
+            elif choice == "5":
+                net = input_fn("Comprobar red contra GitHub? (s/N): ").strip().lower() == "s"
+                _print_result(output_fn, deps["doctor_use_case"].execute(check_network=net))
+            elif choice == "6":
+                _print_result(output_fn, deps["app_verify_use_case"].execute())
+                _print_result(output_fn, deps["app_installations_use_case"].execute())
+            elif choice == "7":
+                from github_token_manager.presentation.cli import _run_init
+                import argparse
+
+                _run_init(argparse.Namespace(dir=None, force=False, app_id=None, key_path=None), deps)
+            elif choice == "8":
+                _print_result(output_fn, deps["platform_use_case"].execute())
+            else:
+                output_fn("Opcion no valida. Elige un numero del 0 al 8.")
+        except AppError as exc:
+            output_fn(f"Error ({exc.code}): {exc.message}")
+
+
+def _ensure_git_identity(input_fn: Callable[[str], str], output_fn: Callable[[str], None]) -> None:
+    name = subprocess.run(["git", "config", "user.name"], capture_output=True, text=True).stdout.strip()
+    email = subprocess.run(["git", "config", "user.email"], capture_output=True, text=True).stdout.strip()
+    if name and email:
+        return
+    output_fn("Git necesita un nombre y correo para firmar los commits.")
+    if not name:
+        name = input_fn("Nombre de autor para git [Ydalgo]: ").strip() or "Ydalgo"
+        subprocess.run(["git", "config", "--local", "user.name", name], check=False)
+    if not email:
+        default_email = f"{name}@users.noreply.github.com"
+        email = input_fn(f"Correo para git [{default_email}]: ").strip() or default_email
+        subprocess.run(["git", "config", "--local", "user.email", email], check=False)
+
+
+def _handle_git_push(
+    deps: dict,
+    input_fn: Callable[[str], str],
+    output_fn: Callable[[str], None],
+) -> None:
+    status = subprocess.run(["git", "status", "--porcelain"], capture_output=True, text=True)
+    if status.returncode == 0 and status.stdout.strip():
+        output_fn("Hay cambios locales sin confirmar:")
+        output_fn(status.stdout.rstrip())
+        if input_fn("Confirmar cambios antes de subir? (S/n): ").strip().lower() != "n":
+            _ensure_git_identity(input_fn, output_fn)
+            msg = input_fn("Mensaje de commit [chore: actualizar proyecto]: ").strip()
+            if not msg:
+                msg = "chore: actualizar proyecto"
+            subprocess.run(["git", "add", "-A"], check=False)
+            commit = subprocess.run(["git", "commit", "-m", msg], check=False)
+            if commit.returncode != 0:
+                output_fn("No se pudo crear el commit.")
+                return
+    rc = deps["exec_use_case"].execute(["git", "push", "origin", "main"])
+    if rc == 0:
+        output_fn("Subida a GitHub completada correctamente.")
+    else:
+        output_fn(f"git push termino con codigo {rc}.")

@@ -18,6 +18,7 @@ from github_token_manager.application.use_cases import (
     ListInstallationsUseCase,
     LoginUseCase,
     PlatformInfoUseCase,
+    StartSessionUseCase,
     WhoAmIUseCase,
 )
 from github_token_manager.infrastructure.oauth import GitHubOAuthDeviceFlow
@@ -50,6 +51,14 @@ def main(argv: list[str] | None = None) -> int:
     token_signer = _build_token_signer()
     session_store = FileSessionStore(info.data_dir)
 
+    whoami_use_case = WhoAmIUseCase(github_api=UrllibGitHubApiClient())
+    login_use_case = LoginUseCase(
+        oauth=GitHubOAuthDeviceFlow(),
+        notify=lambda msg: print(msg, file=sys.stderr, flush=True),
+        open_browser=webbrowser.open,
+        session_store=session_store,
+    )
+
     deps: dict = {
         "platform_use_case": PlatformInfoUseCase(system_info_provider),
         "config_store": JsonFileConfigStore(info.config_dir),
@@ -78,16 +87,12 @@ def main(argv: list[str] | None = None) -> int:
             clock=SystemClock(),
             github_api=UrllibGitHubApiClient(),
         ),
-        "whoami_use_case": WhoAmIUseCase(github_api=UrllibGitHubApiClient()),
+        "whoami_use_case": whoami_use_case,
         "session_store": session_store,
         "git_credential_use_case": GitCredentialUseCase(session_store),
         "exec_use_case": ExecWithSessionUseCase(session_store),
-        "login_use_case": LoginUseCase(
-            oauth=GitHubOAuthDeviceFlow(),
-            notify=lambda msg: print(msg, file=sys.stderr, flush=True),
-            open_browser=webbrowser.open,
-            session_store=session_store,
-        ),
+        "login_use_case": login_use_case,
+        "start_use_case": StartSessionUseCase(session_store, login_use_case, whoami_use_case),
         "config_dir": info.config_dir,
     }
     return run(argv, deps=deps)
