@@ -17,16 +17,17 @@ from github_token_manager.errors import UsageError
 
 
 class JsonFileConfigStore(ConfigStore):
-    """Lee y valida `config.json` desde el directorio de configuración."""
+    """Lee y valida `config.json` (o `config_<perfil>.json`) desde el directorio de configuración."""
 
     DEFAULT_FILENAME = "config.json"
 
-    def __init__(self, config_dir: str) -> None:
+    def __init__(self, config_dir: str, profile: str = "default") -> None:
         self._config_dir = Path(config_dir)
+        self._filename = self.DEFAULT_FILENAME if not profile or profile == "default" else f"config_{profile}.json"
 
     def load(self, path: str | None = None) -> dict:
         """Carga la configuración y valida los campos obligatorios."""
-        file_path = Path(os.path.expanduser(path)) if path else self._config_dir / self.DEFAULT_FILENAME
+        file_path = Path(os.path.expanduser(path)) if path else self._config_dir / self._filename
         if not file_path.is_file():
             raise UsageError("CONFIG_ERROR", f"No existe el archivo de configuración: {file_path}")
         try:

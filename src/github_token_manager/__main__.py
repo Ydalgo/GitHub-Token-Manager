@@ -7,6 +7,7 @@ github_token_manager` ejecuta este módulo.
 
 from __future__ import annotations
 
+import os
 import sys
 import webbrowser
 
@@ -19,6 +20,7 @@ from github_token_manager.application.use_cases import (
     ListInstallationsUseCase,
     LoginUseCase,
     PlatformInfoUseCase,
+    RevokeInstallationTokenUseCase,
     StartSessionUseCase,
     WhoAmIUseCase,
 )
@@ -26,7 +28,7 @@ from github_token_manager.infrastructure.oauth import GitHubOAuthDeviceFlow
 from github_token_manager.infrastructure.clock import SystemClock
 from github_token_manager.infrastructure.github_api import UrllibGitHubApiClient
 from github_token_manager.infrastructure.platform import PlatformSystemInfoProvider
-from github_token_manager.infrastructure.session_store import FileSessionStore
+from github_token_manager.infrastructure.session_store import FileInstallationTokenCache, FileSessionStore
 from github_token_manager.infrastructure.storage import FileKeyProvider, JsonFileConfigStore
 from github_token_manager.presentation.cli import run
 
@@ -45,12 +47,25 @@ def _build_token_signer():
         return None
 
 
+def _extract_profile(argv: list[str] | None) -> str:
+    args = argv if argv is not None else sys.argv[1:]
+    for idx, item in enumerate(args):
+        if item == "--profile" and idx + 1 < len(args):
+            return args[idx + 1]
+        if item.startswith("--profile="):
+            return item.split("=", 1)[1]
+    return os.environ.get("GTM_PROFILE", "default")
+
+
 def main(argv: list[str] | None = None) -> int:
     """Cablea las dependencias y ejecuta la CLI."""
+    profile = _extract_profile(argv)
     system_info_provider = PlatformSystemInfoProvider()
     info = system_info_provider.get()
     token_signer = _build_token_signer()
-    session_store = FileSessionStore(info.data_dir)
+    config_store = JsonFileConfigStore(info.config_dir, profile=profile)
+    session_store = FileSessionStore(info.data_dir, profile=profile)
+    token_cache = FileInstallationTokenCache(info.data_dir, profile=profile)
 
     whoami_use_case = WhoAmIUseCase(github_api=UrllibGitHubApiClient())
     login_use_case = LoginUseCase(
@@ -62,35 +77,41 @@ def main(argv: list[str] | None = None) -> int:
 
     deps: dict = {
         "platform_use_case": PlatformInfoUseCase(system_info_provider),
-        "config_store": JsonFileConfigStore(info.config_dir),
+        "config_store": config_store,
         "key_provider": FileKeyProvider(),
         "token_signer": token_signer,
         "clock": SystemClock(),
         "github_api": UrllibGitHubApiClient(),
         "app_verify_use_case": AppVerifyUseCase(
-            config_store=JsonFileConfigStore(info.config_dir),
+            config_store=config_store,
             key_provider=FileKeyProvider(),
             token_signer=token_signer,
             clock=SystemClock(),
             github_api=UrllibGitHubApiClient(),
         ),
         "app_installations_use_case": ListInstallationsUseCase(
-            config_store=JsonFileConfigStore(info.config_dir),
+            config_store=config_store,
             key_provider=FileKeyProvider(),
             token_signer=token_signer,
             clock=SystemClock(),
             github_api=UrllibGitHubApiClient(),
         ),
         "app_token_use_case": CreateInstallationTokenUseCase(
-            config_store=JsonFileConfigStore(info.config_dir),
+            config_store=config_store,
             key_provider=FileKeyProvider(),
             token_signer=token_signer,
             clock=SystemClock(),
             github_api=UrllibGitHubApiClient(),
             session_store=session_store,
+            token_cache=token_cache,
+        ),
+        "app_revoke_use_case": RevokeInstallationTokenUseCase(
+            github_api=UrllibGitHubApiClient(),
+            token_cache=token_cache,
+            session_store=session_store,
         ),
         "doctor_use_case": DoctorUseCase(
-            config_store=JsonFileConfigStore(info.config_dir),
+            config_store=config_store,
             key_provider=FileKeyProvider(),
             token_signer=token_signer,
             clock=SystemClock(),
@@ -105,7 +126,7 @@ def main(argv: list[str] | None = None) -> int:
             session_store,
             login_use_case,
             whoami_use_case,
-            config_store=JsonFileConfigStore(info.config_dir),
+            config_store=config_store,
         ),
         "config_dir": info.config_dir,
     }

@@ -10,12 +10,14 @@ import base64
 import os
 import subprocess
 import time
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from github_token_manager.application.ports import (
     Clock,
     ConfigStore,
     GitHubApiClient,
+    InstallationTokenCache,
     KeyProvider,
     OAuthDeviceFlow,
     SessionStore,
@@ -431,7 +433,9 @@ class StartSessionUseCase:
 
 
 class CreateInstallationTokenUseCase:
-    """Genera un token temporal de instalación acotado a repositorios y permisos (F2)."""
+    """Genera y cachea un token temporal de instalación acotado a repositorios y permisos (F2)."""
+
+    _REFRESH_MARGIN = timedelta(minutes=5)
 
     def __init__(
         self,
@@ -441,6 +445,7 @@ class CreateInstallationTokenUseCase:
         clock: Clock,
         github_api: GitHubApiClient,
         session_store: SessionStore | None = None,
+        token_cache: InstallationTokenCache | None = None,
     ) -> None:
         self._config_store = config_store
         self._key_provider = key_provider
@@ -448,6 +453,34 @@ class CreateInstallationTokenUseCase:
         self._clock = clock
         self._github_api = github_api
         self._session_store = session_store
+        self._token_cache = token_cache
+
+    def _valid_cached(
+        self,
+        installation_id: int,
+        repositories: list[str] | None,
+        permissions: dict[str, str] | None,
+    ) -> dict | None:
+        if self._token_cache is None:
+            return None
+        entry = self._token_cache.load_entry()
+        if not entry or not entry.get("token") or not entry.get("expires_at"):
+            return None
+        if int(entry.get("installation_id", -1)) != int(installation_id):
+            return None
+        if sorted(entry.get("repositories") or []) != sorted(repositories or []):
+            return None
+        if (entry.get("permissions") or {}) != (permissions or {}):
+            return None
+        try:
+            expires_at = datetime.fromisoformat(str(entry["expires_at"]).replace("Z", "+00:00"))
+        except ValueError:
+            return None
+        if expires_at.tzinfo is None:
+            expires_at = expires_at.replace(tzinfo=timezone.utc)
+        if expires_at <= self._clock.now() + self._REFRESH_MARGIN:
+            return None
+        return entry
 
     def execute(
         self,
@@ -456,7 +489,26 @@ class CreateInstallationTokenUseCase:
         permissions: dict[str, str] | None = None,
         config: dict | None = None,
         save_session: bool = False,
+        force_refresh: bool = False,
     ) -> dict:
+        if not force_refresh:
+            cached_entry = self._valid_cached(installation_id, repositories, permissions)
+            if cached_entry is not None:
+                if save_session and self._session_store is not None:
+                    self._session_store.save(cached_entry["token"])
+                return {
+                    "schema": "gtm/v1",
+                    "ok": True,
+                    "data": {
+                        "installation_id": installation_id,
+                        "expires_at": cached_entry.get("expires_at"),
+                        "permissions": cached_entry.get("permissions", {}),
+                        "repositories": cached_entry.get("repositories", []),
+                        "saved_to_session": bool(save_session and self._session_store is not None),
+                        "cached": True,
+                    },
+                }
+
         cfg = config or self._config_store.load()
         jwt_token = _app_credentials(
             self._config_store,
@@ -474,17 +526,57 @@ class CreateInstallationTokenUseCase:
         token = raw.get("token")
         if not token:
             raise AuthError("GitHub no devolvió un token de instalación válido")
+        repos_out = [r.get("name") for r in raw.get("repositories", []) if isinstance(r, dict) and r.get("name")]
+        final_repos = repos_out or list(repositories or [])
+        final_perms = raw.get("permissions", {})
+        if self._token_cache is not None:
+            self._token_cache.save_entry({
+                "installation_id": installation_id,
+                "token": token,
+                "expires_at": raw.get("expires_at"),
+                "repositories": final_repos,
+                "permissions": final_perms,
+            })
         if save_session and self._session_store is not None:
             self._session_store.save(token)
-        repos_out = [r.get("name") for r in raw.get("repositories", []) if isinstance(r, dict) and r.get("name")]
         return {
             "schema": "gtm/v1",
             "ok": True,
             "data": {
                 "installation_id": installation_id,
                 "expires_at": raw.get("expires_at"),
-                "permissions": raw.get("permissions", {}),
-                "repositories": repos_out or list(repositories or []),
+                "permissions": final_perms,
+                "repositories": final_repos,
                 "saved_to_session": bool(save_session and self._session_store is not None),
+                "cached": False,
             },
         }
+
+
+class RevokeInstallationTokenUseCase:
+    """Revoca el token temporal de instalación en GitHub y limpia la caché local."""
+
+    def __init__(
+        self,
+        github_api: GitHubApiClient,
+        token_cache: InstallationTokenCache,
+        session_store: SessionStore | None = None,
+    ) -> None:
+        self._github_api = github_api
+        self._token_cache = token_cache
+        self._session_store = session_store
+
+    def execute(self) -> dict:
+        entry = self._token_cache.load_entry()
+        token = entry.get("token") if entry else None
+        if not token and self._session_store is not None:
+            candidate = self._session_store.load()
+            if candidate and candidate.startswith("ghs_"):
+                token = candidate
+        if not token:
+            raise UsageError("CONFIG_ERROR", "No hay ningún token de instalación activo para revocar")
+        self._github_api.revoke_installation_token(token)
+        self._token_cache.clear()
+        if self._session_store is not None and self._session_store.load() == token:
+            self._session_store.clear()
+        return {"schema": "gtm/v1", "ok": True, "data": {"revoked": True}}

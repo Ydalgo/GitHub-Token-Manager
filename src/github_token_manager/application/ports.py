@@ -77,6 +77,10 @@ class GitHubApiClient(abc.ABC):
     ) -> dict:
         """Solicita un token temporal de instalación (`POST /app/installations/{id}/access_tokens`)."""
 
+    @abc.abstractmethod
+    def revoke_installation_token(self, token: str) -> None:
+        """Revoca un token temporal de instalación (`DELETE /installation/token`)."""
+
 
 class OAuthDeviceFlow(abc.ABC):
     """OAuth device flow de GitHub (ADR-0005)."""
@@ -104,3 +108,19 @@ class SessionStore(abc.ABC):
     @abc.abstractmethod
     def clear(self) -> None:
         """Elimina la sesión guardada."""
+
+
+class InstallationTokenCache(abc.ABC):
+    """Caché segura de tokens temporales de instalación (F2)."""
+
+    @abc.abstractmethod
+    def save_entry(self, entry: dict) -> None:
+        """Guarda la entrada de token de instalación con su caducidad."""
+
+    @abc.abstractmethod
+    def load_entry(self) -> dict | None:
+        """Devuelve la entrada guardada o None si no existe."""
+
+    @abc.abstractmethod
+    def clear(self) -> None:
+        """Elimina la entrada en caché."""

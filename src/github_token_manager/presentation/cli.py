@@ -49,6 +49,7 @@ def _emit_error(exc: AppError) -> int:
 def build_parser() -> argparse.ArgumentParser:
     """Construye el analizador de argumentos de la CLI."""
     parser = argparse.ArgumentParser(prog=PROG, description="GitHub Token Manager")
+    parser.add_argument("--profile", help="Perfil de configuracion y sesion (o GTM_PROFILE)")
     sub = parser.add_subparsers(dest="command", required=True)
 
     p_platform = sub.add_parser("platform", help="Diagnostico del sistema")
@@ -71,7 +72,11 @@ def build_parser() -> argparse.ArgumentParser:
     p_tok.add_argument("--perm", action="append", default=[], help="Permiso clave=valor (p. ej. contents=write)")
     p_tok.add_argument("--config", help="Ruta alternativa del archivo de configuración")
     p_tok.add_argument("--save-session", action="store_true", help="Guarda el token temporal en SessionStore")
+    p_tok.add_argument("--force", action="store_true", help="Ignora la cache y solicita un token nuevo")
     p_tok.set_defaults(func=_run_app_token)
+
+    p_rev = app_sub.add_parser("revoke", help="Revoca el token temporal de instalacion en cache")
+    p_rev.set_defaults(func=_run_app_revoke)
 
     p_doctor = sub.add_parser("doctor", help="Diagnostica configuracion, clave y acceso a GitHub")
     p_doctor.add_argument("--config", help="Ruta alternativa del archivo de configuración")
@@ -235,8 +240,14 @@ def _run_app_token(args: argparse.Namespace, deps: dict) -> int:
             permissions=permissions or None,
             config=cfg,
             save_session=bool(getattr(args, "save_session", False)),
+            force_refresh=bool(getattr(args, "force", False)),
         )
     )
+
+
+def _run_app_revoke(args: argparse.Namespace, deps: dict) -> int:
+    del args
+    return _emit_json(deps["app_revoke_use_case"].execute())
 
 
 def _run_doctor(args: argparse.Namespace, deps: dict) -> int:

@@ -2,6 +2,14 @@
 
 Registro cronológico inverso de los cambios relevantes del proyecto. El resumen de cambios se mantiene en el [CHANGELOG.md](../../CHANGELOG.md) de la raíz.
 
+## 2026-12-04 — Ciclo completo F2 (caché y revocación) y perfiles multi-proyecto
+
+| Área | Cambio | Estado |
+|---|---|---|
+| F2 (Caché y revocación) | `FileInstallationTokenCache` cifrada, reutilización antes de caducidad (`--force` para renovar) y `gtm app revoke` (`DELETE /installation/token`) | Implementado |
+| Perfiles | Soporte `--profile <nombre>` / `GTM_PROFILE` en `JsonFileConfigStore`, `FileSessionStore` y caché F2 | Implementado |
+| Pruebas | Suite completa con 68 pruebas (60 unitarias y 8 de integración) | En verde |
+
 ## 2026-12-04 — Tokens temporales F2, personalización multi-proyecto y auditoría de seguridad
 
 | Área | Cambio | Estado |

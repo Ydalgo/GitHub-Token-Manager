@@ -14,9 +14,11 @@ from github_token_manager.application.use_cases import (
     CreateInstallationTokenUseCase,
     ExecWithSessionUseCase,
     LoginUseCase,
+    RevokeInstallationTokenUseCase,
     StartSessionUseCase,
     WhoAmIUseCase,
 )
+from github_token_manager.infrastructure.session_store import FileInstallationTokenCache, FileSessionStore
 from github_token_manager.infrastructure.storage import JsonFileConfigStore
 from github_token_manager.presentation.cli import run
 
@@ -203,6 +205,68 @@ class SecurityAndF2Test(unittest.TestCase):
         res = start_uc.execute()
         self.assertTrue(res["ok"])
         self.assertEqual(seen_clients, ["Ov23liPersonalizado"])
+
+    def test_cache_renovacion_y_revocacion_f2(self) -> None:
+        class _CountingGitHub(_FakeGitHubF2):
+            def __init__(self) -> None:
+                super().__init__()
+                self.created = 0
+                self.revoked: list[str] = []
+
+            def create_installation_token(self, jwt, installation_id, repositories=None, permissions=None) -> dict:
+                self.created += 1
+                res = super().create_installation_token(jwt, installation_id, repositories, permissions)
+                res["token"] = f"ghs_tok_{self.created}"
+                return res
+
+            def revoke_installation_token(self, token: str) -> None:
+                self.revoked.append(token)
+
+        api = _CountingGitHub()
+        cache = FileInstallationTokenCache(str(self.dir))
+        store = _MemorySessionStore()
+        uc = CreateInstallationTokenUseCase(
+            config_store=_FakeConfigStore(),
+            key_provider=_FakeKeyProvider(),
+            token_signer=_FakeSigner(),
+            clock=_FakeClock(),
+            github_api=api,
+            session_store=store,
+            token_cache=cache,
+        )
+        # 1. Primera llamada solicita a GitHub y guarda en caché.
+        r1 = uc.execute(77, repositories=["repo-a"], permissions={"contents": "write"}, save_session=True)
+        self.assertFalse(r1["data"]["cached"])
+        self.assertEqual(api.created, 1)
+
+        # 2. Segunda llamada reutiliza caché sin llamar a GitHub.
+        r2 = uc.execute(77, repositories=["repo-a"], permissions={"contents": "write"}, save_session=True)
+        self.assertTrue(r2["data"]["cached"])
+        self.assertEqual(api.created, 1)
+
+        # 3. Revocación llama a DELETE y limpia caché + sesión.
+        revoke_uc = RevokeInstallationTokenUseCase(api, cache, store)
+        out = io.StringIO()
+        code = run(["app", "revoke"], deps={"app_revoke_use_case": revoke_uc, "stdout": out, "stderr": io.StringIO()})
+        self.assertEqual(code, 0)
+        self.assertEqual(api.revoked, ["ghs_tok_1"])
+        self.assertIsNone(cache.load_entry())
+        self.assertIsNone(store.load())
+
+    def test_perfiles_aislan_sesion_y_config(self) -> None:
+        s_default = FileSessionStore(str(self.dir), profile="default")
+        s_work = FileSessionStore(str(self.dir), profile="trabajo")
+        s_default.save("tok-personal")
+        s_work.save("tok-trabajo")
+        self.assertEqual(s_default.load(), "tok-personal")
+        self.assertEqual(s_work.load(), "tok-trabajo")
+
+        (self.dir / "config_trabajo.json").write_text(
+            json.dumps({"app_id": "555", "private_key_path": "/tmp/w.pem"}),
+            encoding="utf-8",
+        )
+        cfg = JsonFileConfigStore(str(self.dir), profile="trabajo").load()
+        self.assertEqual(cfg["app_id"], "555")
 
 
 if __name__ == "__main__":

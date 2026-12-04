@@ -70,6 +70,10 @@ class UrllibGitHubApiClient(GitHubApiClient):
             payload=body if body else None,
         )
 
+    def revoke_installation_token(self, token: str) -> None:
+        """Revoca un token temporal de instalación (`DELETE /installation/token`)."""
+        self._request_json("/installation/token", token, method="DELETE")
+
     def _request_json(
         self,
         path: str,
@@ -95,7 +99,8 @@ class UrllibGitHubApiClient(GitHubApiClient):
         )
         try:
             with urllib.request.urlopen(request, timeout=self._timeout) as response:
-                return json.loads(response.read().decode("utf-8"))
+                raw_body = response.read().decode("utf-8")
+                return json.loads(raw_body) if raw_body.strip() else {}
         except urllib.error.HTTPError as exc:
             # Los mensajes solo describen la situación; nunca incluyen el
             # token ni el cuerpo de la respuesta.
