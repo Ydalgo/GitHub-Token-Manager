@@ -20,6 +20,7 @@ from github_token_manager.application.use_cases import (
     ExecWithSessionUseCase,
     GitCredentialUseCase,
     ListInstallationsUseCase,
+    LocalGitUseCase,
     LoginUseCase,
     PlatformInfoUseCase,
     ProvisionToolUseCase,
@@ -37,6 +38,11 @@ from github_token_manager.infrastructure.agent_integrator import (
 from github_token_manager.infrastructure.oauth import GitHubOAuthDeviceFlow
 from github_token_manager.infrastructure.clock import SystemClock
 from github_token_manager.infrastructure.github_api import UrllibGitHubApiClient
+from github_token_manager.infrastructure.git_local import (
+    check_git_installation,
+    configure_git_identity,
+    install_git_optional,
+)
 from github_token_manager.infrastructure.platform import PlatformSystemInfoProvider
 from github_token_manager.infrastructure.session_store import (
     FileInstallationTokenCache,
@@ -165,6 +171,12 @@ def main(argv: list[str] | None = None) -> int:
             detect_agent_targets,
             install_agent_integration,
             uninstall_agent_integration,
+            Path(__file__).resolve().parents[2],
+        ),
+        "local_git_use_case": LocalGitUseCase(
+            check_git_installation,
+            install_git_optional,
+            configure_git_identity,
             Path(__file__).resolve().parents[2],
         ),
         "config_dir": info.config_dir,

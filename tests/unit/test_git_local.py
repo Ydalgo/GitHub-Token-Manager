@@ -1,0 +1,108 @@
+"""Pruebas de compatibilidad con Git local (comprobación, instalación y configuración)."""
+
+from __future__ import annotations
+
+import hashlib
+import io
+import json
+import shutil
+import subprocess
+import threading
+import unittest
+import zipfile
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from uuid import uuid4
+
+from github_token_manager.application.use_cases import LocalGitUseCase
+from github_token_manager.errors import UsageError
+from github_token_manager.infrastructure.git_local import (
+    check_git_installation,
+    configure_git_identity,
+    install_git_optional,
+)
+from github_token_manager.presentation.cli import run
+
+_TMP_ROOT = Path(__file__).resolve().parents[2] / "tmp_tests"
+
+
+class LocalGitTest(unittest.TestCase):
+    def setUp(self) -> None:
+        _TMP_ROOT.mkdir(parents=True, exist_ok=True)
+        self.dir = _TMP_ROOT / f"gitlocal_{uuid4().hex}"
+        self.dir.mkdir(parents=True)
+
+    def tearDown(self) -> None:
+        shutil.rmtree(self.dir, ignore_errors=True)
+
+    def test_status_detecta_git_y_configure_guarda_identidad_local(self) -> None:
+        repo = self.dir / "repo"
+        repo.mkdir()
+        init = subprocess.run(["git", "init"], cwd=str(repo), capture_output=True, text=True)
+        if init.returncode != 0:
+            self.skipTest("git no disponible en este entorno")
+
+        uc = LocalGitUseCase(check_git_installation, install_git_optional, configure_git_identity, self.dir)
+        out_status = io.StringIO()
+        code = run(["git", "status"], deps={"local_git_use_case": uc, "stdout": out_status, "stderr": io.StringIO()})
+        self.assertEqual(code, 0)
+        self.assertTrue(json.loads(out_status.getvalue())["data"]["installed"])
+
+        out_cfg = io.StringIO()
+        code_cfg = run(
+            ["git", "configure", "--name", "Ada Lovelace", "--email", "ada@example.org", "--dir", str(repo)],
+            deps={"local_git_use_case": uc, "stdout": out_cfg, "stderr": io.StringIO()},
+        )
+        self.assertEqual(code_cfg, 0)
+        cfg_data = json.loads(out_cfg.getvalue())["data"]
+        self.assertTrue(cfg_data["configured"])
+        self.assertEqual(cfg_data["user_name"], "Ada Lovelace")
+
+        got = subprocess.run(["git", "config", "--local", "user.name"], cwd=str(repo), capture_output=True, text=True)
+        self.assertEqual(got.stdout.strip(), "Ada Lovelace")
+
+    def test_configure_rechaza_datos_vacios_o_scope_invalido(self) -> None:
+        with self.assertRaises(UsageError):
+            configure_git_identity("", "a@b.c")
+        with self.assertRaises(UsageError):
+            configure_git_identity("Ana", "a@b.c", scope="otro")
+
+    def test_install_opcional_verificada_sha256(self) -> None:
+        pkg = self.dir / "mingit.zip"
+        with zipfile.ZipFile(pkg, "w") as zf:
+            zf.writestr("cmd/git.txt", "git-simulado")
+        data = pkg.read_bytes()
+        sha = hashlib.sha256(data).hexdigest()
+
+        class _Handler(BaseHTTPRequestHandler):
+            def do_GET(self) -> None:  # noqa: N802
+                self.send_response(200)
+                self.send_header("Content-Length", str(len(data)))
+                self.end_headers()
+                self.wfile.write(data)
+
+            def log_message(self, *args) -> None:
+                pass
+
+        server = ThreadingHTTPServer(("127.0.0.1", 0), _Handler)
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            proj = self.dir / "proj"
+            proj.mkdir()
+            uc = LocalGitUseCase(check_git_installation, install_git_optional, configure_git_identity, proj)
+            out = io.StringIO()
+            code = run(
+                ["git", "install", "--url", f"http://127.0.0.1:{server.server_address[1]}/mingit.zip", "--sha256", sha],
+                deps={"local_git_use_case": uc, "stdout": out, "stderr": io.StringIO()},
+            )
+            self.assertEqual(code, 0)
+            self.assertTrue((proj / "binarios" / "cmd" / "git.txt").is_file())
+            self.assertTrue(json.loads(out.getvalue())["data"]["verified"])
+        finally:
+            server.shutdown()
+            server.server_close()
+
+
+if __name__ == "__main__":
+    unittest.main()

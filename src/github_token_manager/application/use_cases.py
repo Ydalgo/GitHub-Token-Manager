@@ -668,3 +668,30 @@ class AgentIntegrationUseCase:
             return {"schema": "gtm/v1", "ok": True, "data": {"uninstalled": results}}
         res = self._uninstaller(target, custom_dir=custom_dir)
         return {"schema": "gtm/v1", "ok": True, "data": res}
+
+
+class LocalGitUseCase:
+    """Comprobación, descarga/instalación opcional y configuración opcional de Git local."""
+
+    def __init__(self, checker, installer, configurator, project_root: Path) -> None:
+        self._checker = checker
+        self._installer = installer
+        self._configurator = configurator
+        self._root = project_root
+
+    def status(self) -> dict:
+        return {"schema": "gtm/v1", "ok": True, "data": self._checker(self._root)}
+
+    def install(self, url: str, expected_sha256: str, filename: str | None = None) -> dict:
+        return {
+            "schema": "gtm/v1",
+            "ok": True,
+            "data": self._installer(url, expected_sha256, self._root, filename=filename),
+        }
+
+    def configure(self, name: str, email: str, scope: str = "local", repo_dir: str | None = None) -> dict:
+        return {
+            "schema": "gtm/v1",
+            "ok": True,
+            "data": self._configurator(name, email, scope=scope, repo_dir=repo_dir),
+        }

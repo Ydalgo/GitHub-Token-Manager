@@ -131,8 +131,8 @@ Consulta el archivo [LICENSE](LICENSE) para conocer los términos completos.
 | Conector `exec`, `git-credential` y menú interactivo | Implementado |
 | Verificación SHA-256 y aprovisionamiento seguro (`tools`) | Implementado |
 | CI multiplataforma (`ubuntu-latest` y `windows-latest`) | Configurado (`.github/workflows/ci.yml`) |
-| Compatibilidad con Git local (comprobación de instalación, descarga opcional, instalación opcional y configuración opcional) | En roadmap |
-| Pruebas automatizadas | **83 en verde** (71 unitarias, 8 integración, 4 conformidad) |
+| Compatibilidad con Git local (`gtm git status`, `install`, `configure`) | Implementado |
+| Pruebas automatizadas | **86 en verde** (74 unitarias, 8 integración, 4 conformidad) |
 
 ### Resultados medidos (ahorro y seguridad)
 

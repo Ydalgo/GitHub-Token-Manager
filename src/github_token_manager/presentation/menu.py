@@ -34,6 +34,7 @@ def run_menu(
         output_fn("9. Token temporal de instalacion (F2)")
         output_fn("10. Estado de herramientas y runtime (tools)")
         output_fn("11. Instalar conector en agentes IA (Antigravity, Claude, Codex, Cursor, OpenCode, DSH)")
+        output_fn("12. Compatibilidad con Git local (comprobar / instalar / configurar)")
         output_fn("0. Salir")
 
         try:
@@ -95,8 +96,10 @@ def run_menu(
                 _print_result(output_fn, deps["tools_status_use_case"].execute())
             elif choice == "11":
                 _handle_agent_integration(deps, input_fn, output_fn)
+            elif choice == "12":
+                _handle_local_git(deps, input_fn, output_fn)
             else:
-                output_fn("Opcion no valida. Elige un numero del 0 al 11.")
+                output_fn("Opcion no valida. Elige un numero del 0 al 12.")
         except AppError as exc:
             output_fn(f"Error ({exc.code}): {exc.message}")
 
@@ -171,3 +174,26 @@ def _handle_agent_integration(
         _print_result(output_fn, uc.install(target))
     else:
         output_fn("Seleccion no valida.")
+
+
+def _handle_local_git(
+    deps: dict,
+    input_fn: Callable[[str], str],
+    output_fn: Callable[[str], None],
+) -> None:
+    uc = deps["local_git_use_case"]
+    status = uc.status()
+    _print_result(output_fn, status)
+    output_fn("1. Configurar identidad Git (user.name / user.email)")
+    output_fn("2. Descargar e instalar Git portable opcional (SHA-256)")
+    sel = input_fn("Elige opcion (Enter para volver): ").strip()
+    if sel == "1":
+        name = input_fn("Nombre de autor: ").strip()
+        email = input_fn("Correo de autor: ").strip()
+        scope = input_fn("Ambito [local/global] (local): ").strip().lower() or "local"
+        _print_result(output_fn, uc.configure(name, email, scope=scope))
+    elif sel == "2":
+        url = input_fn("URL HTTPS del paquete de Git: ").strip()
+        sha = input_fn("Resumen SHA-256 (64 hex): ").strip()
+        if url and sha:
+            _print_result(output_fn, uc.install(url, sha))

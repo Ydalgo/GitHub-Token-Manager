@@ -164,6 +164,25 @@ def build_parser() -> argparse.ArgumentParser:
     p_int_uninstall.add_argument("--dir", help="Ruta destino alternativa")
     p_int_uninstall.set_defaults(func=_run_integrate_uninstall)
 
+    p_git = sub.add_parser("git", help="Comprobacion, instalacion opcional y configuracion de Git local")
+    git_sub = p_git.add_subparsers(dest="git_command", required=True)
+
+    p_git_status = git_sub.add_parser("status", help="Comprueba instalacion, version e identidad de Git")
+    p_git_status.set_defaults(func=_run_git_status)
+
+    p_git_install = git_sub.add_parser("install", help="Descarga e instala Git portable verificado por SHA-256")
+    p_git_install.add_argument("--url", required=True, help="URL HTTPS del paquete de Git")
+    p_git_install.add_argument("--sha256", required=True, help="Resumen SHA-256 esperado (64 hex)")
+    p_git_install.add_argument("--filename", help="Nombre de archivo alternativo")
+    p_git_install.set_defaults(func=_run_git_install)
+
+    p_git_cfg = git_sub.add_parser("configure", help="Configura user.name y user.email de Git")
+    p_git_cfg.add_argument("--name", required=True, help="Nombre de autor para commits")
+    p_git_cfg.add_argument("--email", required=True, help="Correo de autor para commits")
+    p_git_cfg.add_argument("--scope", choices=["local", "global"], default="local", help="Ambito de configuracion")
+    p_git_cfg.add_argument("--dir", help="Carpeta de repositorio (si scope=local)")
+    p_git_cfg.set_defaults(func=_run_git_configure)
+
     return parser
 
 
@@ -289,6 +308,32 @@ def _run_integrate_install(args: argparse.Namespace, deps: dict) -> int:
 
 def _run_integrate_uninstall(args: argparse.Namespace, deps: dict) -> int:
     return _emit_json(deps["agent_integration_use_case"].uninstall(args.target, custom_dir=getattr(args, "dir", None)))
+
+
+def _run_git_status(args: argparse.Namespace, deps: dict) -> int:
+    del args
+    return _emit_json(deps["local_git_use_case"].status())
+
+
+def _run_git_install(args: argparse.Namespace, deps: dict) -> int:
+    return _emit_json(
+        deps["local_git_use_case"].install(
+            url=args.url,
+            expected_sha256=args.sha256,
+            filename=getattr(args, "filename", None),
+        )
+    )
+
+
+def _run_git_configure(args: argparse.Namespace, deps: dict) -> int:
+    return _emit_json(
+        deps["local_git_use_case"].configure(
+            name=args.name,
+            email=args.email,
+            scope=args.scope,
+            repo_dir=getattr(args, "dir", None),
+        )
+    )
 
 
 def _run_platform(args: argparse.Namespace, deps: dict) -> int:

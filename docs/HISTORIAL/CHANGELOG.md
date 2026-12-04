@@ -2,6 +2,13 @@
 
 Registro cronológico inverso de los cambios relevantes del proyecto. El resumen de cambios se mantiene en el [CHANGELOG.md](../../CHANGELOG.md) de la raíz.
 
+## 2026-12-04 — Compatibilidad con Git local (`gtm git` y opción 12 del menú)
+
+| Área | Cambio | Estado |
+|---|---|---|
+| Git local | `infrastructure/git_local.py`, `LocalGitUseCase`, `gtm git {status,install,configure}` y opción 12 en `menu.py` | Implementado |
+| Pruebas | `tests/unit/test_git_local.py`: 3 nuevas pruebas; suite en 86 | En verde |
+
 ## 2026-12-04 — Benchmark reproducible de ahorro de tokens
 
 | Área | Cambio | Estado |

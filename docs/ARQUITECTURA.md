@@ -216,7 +216,7 @@ La decisión de lenguaje y runtime está aprobada en el ADR-0002. El empaquetado
 | Suite de conformidad para la migración a Rust | Pendiente | ADR-0002, sección 8.2 |
 | Mecanismo de almacenamiento seguro | Pendiente | `docs/DECISIONES/` |
 | Entrega de credenciales a herramientas externas | Implementada (`exec`, `git-credential`, `integrate`) | `README.md`, sección 3 |
-| Compatibilidad con Git local (comprobación de instalación, descarga opcional, instalación opcional y configuración opcional) | Pendiente (en roadmap) | `README.md`, sección 9 |
+| Compatibilidad con Git local (comprobación, descarga/instalación/configuración opcional) | Implementada (`gtm git`, opción 12 del menú) | `README.md`, sección 9 |
 | Política de registros y diagnóstico | Pendiente | Sección 7 de este documento |
 | Interfaz de usuario | Pendiente | Sección 5 de este documento |
 | Suite de pruebas | 28 pruebas en verde (unitarias e integración) | [Estrategia de pruebas](PRUEBAS/estrategia_pruebas.md) |
