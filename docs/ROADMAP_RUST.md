@@ -21,7 +21,7 @@ Migrar progresivamente la CLI de **GitHub Token Manager** a un único ejecutable
 flowchart LR
     R0["R0: Esqueleto y gtm/v1 (Completada)"] --> R1["R1: DPAPI, Perfiles y Exec (Completada)"]
     R1 --> R2["R2: RS256, TLS nativo y GitHub API (Completada)"]
-    R2 --> R3["R3: Respaldo local y Nube E2EE"]
+    R2 --> R3["R3: Respaldo local y Nube E2EE (Completada)"]
     R3 --> R4["R4: Broker, Menu, Firma y Merge a main"]
 ```
 
@@ -43,7 +43,7 @@ flowchart LR
   - `app verify`, `app installations`, `app token` (con normalización `owner/repo` -> `repo` y caché 1 h), `app revoke`.
   - `whoami`, `doctor --network`, `login` / `start` (OAuth Device Flow con aviso de cuenta completa) y `setup --manifest` / `--add-device`.
 
-### Fase R3 — Respaldo local *append-only* y nube cifrada E2EE
+### Fase R3 — Respaldo local *append-only* y nube cifrada E2EE *(Completada)*
 - **Respaldo local (`ADR-0007`):** `short.git` (7d) y `long.git` (45d) mediante `git bundle`, barrera previa en `exec`, cuota de disco (`shutil::disk_usage` equivalente), `install-hooks` y recuperación total/parcial (`status`, `stats`, `list`, `inspect`, `diff`, `restore`).
 - **Nube cifrada (`ADR-0008` + `ADR-0010`):** `AES-256-GCM` + `PBKDF2-HMAC-SHA256`, carpeta sincronizada, **Nextcloud WebDAV**, **Cloudflare R2** y **AWS S3 (SigV4)**, y subida automática `auto_cloud`.
 

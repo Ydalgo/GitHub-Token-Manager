@@ -78,7 +78,81 @@ pub fn validate_pem(data: &[u8]) -> Result<(), String> {
     Ok(())
 }
 
-pub fn decrypt_gtmenc(raw: &[u8], passphrase: &str) -> Result<Vec<u8>, String> {
+pub fn base64_encode(input: &[u8]) -> String {
+    const TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::with_capacity(((input.len() + 2) / 3) * 4);
+    for chunk in input.chunks(3) {
+        let b0 = chunk[0] as u32;
+        let b1 = if chunk.len() > 1 { chunk[1] as u32 } else { 0 };
+        let b2 = if chunk.len() > 2 { chunk[2] as u32 } else { 0 };
+        let triple = (b0 << 16) | (b1 << 8) | b2;
+        out.push(TABLE[((triple >> 18) & 0x3F) as usize] as char);
+        out.push(TABLE[((triple >> 12) & 0x3F) as usize] as char);
+        out.push(if chunk.len() > 1 { TABLE[((triple >> 6) & 0x3F) as usize] as char } else { '=' });
+        out.push(if chunk.len() > 2 { TABLE[(triple & 0x3F) as usize] as char } else { '=' });
+    }
+    out
+}
+
+#[cfg(windows)]
+pub fn random_bytes(buf: &mut [u8]) -> Result<(), String> {
+    #[link(name = "bcrypt")]
+    extern "system" {
+        fn BCryptGenRandom(hAlgorithm: *mut std::ffi::c_void, pbBuffer: *mut u8, cbBuffer: u32, dwFlags: u32) -> i32;
+    }
+    const BCRYPT_USE_SYSTEM_PREFERRED_RNG: u32 = 0x00000002;
+    let status = unsafe {
+        BCryptGenRandom(
+            std::ptr::null_mut(),
+            buf.as_mut_ptr(),
+            buf.len() as u32,
+            BCRYPT_USE_SYSTEM_PREFERRED_RNG,
+        )
+    };
+    if status != 0 {
+        return Err(format!("BCryptGenRandom falló (0x{:08x})", status));
+    }
+    Ok(())
+}
+
+#[cfg(unix)]
+pub fn random_bytes(buf: &mut [u8]) -> Result<(), String> {
+    use std::io::Read;
+    let mut f = fs::File::open("/dev/urandom").map_err(|e| format!("No se pudo abrir /dev/urandom: {}", e))?;
+    f.read_exact(buf)
+        .map_err(|e| format!("Error leyendo /dev/urandom: {}", e))
+}
+
+pub fn encrypt_gtmenc_bytes(plaintext: &[u8], master_secret: &[u8]) -> Result<Vec<u8>, String> {
+    let mut salt = [0u8; 16];
+    let mut nonce_bytes = [0u8; 12];
+    random_bytes(&mut salt)?;
+    random_bytes(&mut nonce_bytes)?;
+
+    let mut derived = [0u8; 32];
+    pbkdf2::<Hmac<Sha256>>(master_secret, &salt, 200_000, &mut derived)
+        .map_err(|_| "Error derivando clave PBKDF2".to_string())?;
+    let cipher = Aes256Gcm::new_from_slice(&derived).map_err(|_| "Clave AES-256 inválida".to_string())?;
+    let nonce = Nonce::from_slice(&nonce_bytes);
+    let ciphertext = cipher
+        .encrypt(
+            nonce,
+            Payload {
+                msg: plaintext,
+                aad: GTMENC_MAGIC,
+            },
+        )
+        .map_err(|_| "Error cifrando paquete GTMENC1".to_string())?;
+
+    let mut out = Vec::with_capacity(GTMENC_MAGIC.len() + 16 + 12 + ciphertext.len());
+    out.extend_from_slice(GTMENC_MAGIC);
+    out.extend_from_slice(&salt);
+    out.extend_from_slice(&nonce_bytes);
+    out.extend_from_slice(&ciphertext);
+    Ok(out)
+}
+
+pub fn decrypt_gtmenc_bytes(raw: &[u8], master_secret: &[u8]) -> Result<Vec<u8>, String> {
     let header_len = GTMENC_MAGIC.len() + 16 + 12;
     if raw.len() <= header_len || !raw.starts_with(GTMENC_MAGIC) {
         return Err("El archivo cifrado no tiene formato GTMENC1 válido".to_string());
@@ -88,7 +162,7 @@ pub fn decrypt_gtmenc(raw: &[u8], passphrase: &str) -> Result<Vec<u8>, String> {
     let ciphertext = &raw[header_len..];
 
     let mut derived = [0u8; 32];
-    pbkdf2::<Hmac<Sha256>>(passphrase.as_bytes(), salt, 200_000, &mut derived)
+    pbkdf2::<Hmac<Sha256>>(master_secret, salt, 200_000, &mut derived)
         .map_err(|_| "Error derivando clave PBKDF2".to_string())?;
     let cipher = Aes256Gcm::new_from_slice(&derived).map_err(|_| "Clave AES-256 inválida".to_string())?;
     let nonce = Nonce::from_slice(nonce_bytes);
@@ -100,7 +174,11 @@ pub fn decrypt_gtmenc(raw: &[u8], passphrase: &str) -> Result<Vec<u8>, String> {
                 aad: GTMENC_MAGIC,
             },
         )
-        .map_err(|_| "No se pudo descifrar el paquete: frase incorrecta o archivo dañado".to_string())
+        .map_err(|_| "No se pudo descifrar el paquete: clave incorrecta o archivo dañado".to_string())
+}
+
+pub fn decrypt_gtmenc(raw: &[u8], passphrase: &str) -> Result<Vec<u8>, String> {
+    decrypt_gtmenc_bytes(raw, passphrase.as_bytes())
 }
 
 pub struct PemUnlockSessionStore {

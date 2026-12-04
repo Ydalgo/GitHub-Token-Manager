@@ -1,11 +1,15 @@
 //! Binario nativo de GitHub Token Manager (`gtm/v1`, ADR-0002 + Fase R1 + Fase R2).
 
 mod audit;
+mod backup;
+mod cloud;
 mod crypto;
 mod github;
 mod policy;
 mod session;
 mod sha256;
+
+pub use sha256::sha256_hex;
 
 use std::collections::BTreeMap;
 use std::env;
@@ -16,6 +20,8 @@ use std::process::{self, Command};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use audit::HashChainedAuditLog;
+use backup::{is_destructive_command, GitBackupManager};
+use cloud::CloudBackupManager;
 use crypto::{load_pem_from_path, sign_app_jwt, PemUnlockSessionStore};
 use github::{
     load_app_config, normalize_repo_name, CachedTokenEntry, GitHubClient, InstallationTokenCache,
@@ -321,7 +327,13 @@ fn build_exec_env(token: &str, is_git: bool) -> Vec<(String, String)> {
     vars
 }
 
-fn cmd_exec(store: &SessionStore, audit_log: &HashChainedAuditLog, args: &[String]) -> i32 {
+fn cmd_exec(
+    store: &SessionStore,
+    audit_log: &HashChainedAuditLog,
+    backup_mgr: &GitBackupManager,
+    cloud_mgr: &CloudBackupManager,
+    args: &[String],
+) -> i32 {
     let mut allow_any = false;
     let mut confirm_destructive = false;
     let mut cmd_start = 0;
@@ -375,6 +387,28 @@ fn cmd_exec(store: &SessionStore, audit_log: &HashChainedAuditLog, args: &[Strin
     };
     let is_git = policy::binary_stem(&cmd[0]) == "git";
     let injected = build_exec_env(&token, is_git);
+
+    let (destructive, reason) = is_destructive_command(cmd);
+    if destructive {
+        let stem = policy::binary_stem(&cmd[0]);
+        let require_remote = stem == "gh" || (stem == "git" && cmd[1..].iter().any(|a| a.eq_ignore_ascii_case("push")));
+        let injected_map: BTreeMap<String, String> = injected.iter().cloned().collect();
+        if let Err((code, msg)) = backup_mgr.ensure_backup_before_destructive(
+            None,
+            reason.as_deref().unwrap_or("operación destructiva"),
+            Some(&injected_map),
+            require_remote,
+        ) {
+            audit_log.record(&cmd[0], sub, "blocked", &code);
+            return emit_error(&code, &msg, 1);
+        }
+        if cloud_mgr.is_auto_cloud_enabled() {
+            if let Err((code, msg)) = cloud_mgr.push_snapshot(None) {
+                audit_log.record(&cmd[0], sub, "blocked", &code);
+                return emit_error(&code, &msg, 1);
+            }
+        }
+    }
 
     let mut child = Command::new(&cmd[0]);
     child.args(&cmd[1..]);
@@ -908,6 +942,8 @@ fn run(raw_args: &[String]) -> i32 {
     };
     let audit_log = HashChainedAuditLog::new(&data_path, &profile);
     let unlock_store = PemUnlockSessionStore::new(&data_path, &profile);
+    let backup_mgr = GitBackupManager::new(&data_path, &cfg_path, &profile);
+    let cloud_mgr = CloudBackupManager::new(&data_path, &cfg_path, &profile);
 
     match rest[0].as_str() {
         "platform" => cmd_platform(&cfg_path, &data_path, &profile),
@@ -927,9 +963,181 @@ fn run(raw_args: &[String]) -> i32 {
         "unbind" => cmd_unbind(&bindings, &rest[1..]),
         "bindings" => cmd_bindings(&bindings),
         "git-credential" => cmd_git_credential(&store, &rest[1..]),
-        "exec" => cmd_exec(&store, &audit_log, &rest[1..]),
+        "exec" => cmd_exec(&store, &audit_log, &backup_mgr, &cloud_mgr, &rest[1..]),
         "audit" => cmd_audit(&audit_log, &rest[1..]),
+        "backup" => cmd_backup(&backup_mgr, &cloud_mgr, &rest[1..]),
         other => emit_error("INVALID_ARGUMENT", &format!("Subcomando desconocido: {}", other), 1),
+    }
+}
+
+fn emit_ok_value(data: serde_json::Value) -> i32 {
+    let payload = json!({
+        "schema": "gtm/v1",
+        "ok": true,
+        "data": data,
+    });
+    println!("{}", serde_json::to_string_pretty(&payload).unwrap_or_else(|_| "{}".to_string()));
+    0
+}
+
+fn opt_flag(args: &[String], flag: &str) -> Option<String> {
+    let mut i = 0;
+    while i + 1 < args.len() {
+        if args[i] == flag {
+            return Some(args[i + 1].clone());
+        }
+        i += 1;
+    }
+    None
+}
+
+fn has_flag(args: &[String], flag: &str) -> bool {
+    args.iter().any(|a| a == flag)
+}
+
+fn cmd_backup(backup_mgr: &GitBackupManager, cloud_mgr: &CloudBackupManager, args: &[String]) -> i32 {
+    let Some(sub) = args.first().map(String::as_str) else {
+        return emit_error("INVALID_ARGUMENT", "Falta subcomando de 'backup' (status|stats|config|snapshot|install-hooks|uninstall-hooks|list|inspect|diff|restore|cloud)", 1);
+    };
+    let rest = &args[1..];
+    match sub {
+        "status" => emit_ok_value(backup_mgr.status(opt_flag(rest, "--repo-dir").as_deref())),
+        "stats" => emit_ok_value(backup_mgr.stats(opt_flag(rest, "--repo-dir").as_deref())),
+        "config" => {
+            let short_en = opt_flag(rest, "--short").map(|v| v == "on");
+            let long_en = opt_flag(rest, "--long").map(|v| v == "on");
+            let short_ttl = opt_flag(rest, "--short-ttl").and_then(|v| v.parse::<u64>().ok());
+            let long_ttl = opt_flag(rest, "--long-ttl").and_then(|v| v.parse::<u64>().ok());
+            let max_mb = opt_flag(rest, "--max-mb").and_then(|v| v.parse::<u64>().ok());
+            match backup_mgr.configure(short_en, long_en, short_ttl, long_ttl, max_mb) {
+                Ok(v) => emit_ok_value(v),
+                Err((c, m)) => emit_error(&c, &m, 1),
+            }
+        }
+        "snapshot" => {
+            let repo_dir = opt_flag(rest, "--repo-dir");
+            match backup_mgr.ensure_backup_before_destructive(repo_dir.as_deref(), "instantánea manual", None, false) {
+                Ok(v) => emit_ok_value(v),
+                Err((c, m)) => emit_error(&c, &m, 1),
+            }
+        }
+        "install-hooks" => {
+            match backup_mgr.install_hooks(opt_flag(rest, "--repo-dir").as_deref(), has_flag(rest, "--force")) {
+                Ok(v) => emit_ok_value(v),
+                Err((c, m)) => emit_error(&c, &m, 1),
+            }
+        }
+        "uninstall-hooks" => {
+            match backup_mgr.uninstall_hooks(opt_flag(rest, "--repo-dir").as_deref()) {
+                Ok(v) => emit_ok_value(v),
+                Err((c, m)) => emit_error(&c, &m, 1),
+            }
+        }
+        "list" => {
+            match backup_mgr.list_snapshots(opt_flag(rest, "--repo-dir").as_deref(), opt_flag(rest, "--tier").as_deref()) {
+                Ok(v) => emit_ok_value(v),
+                Err((c, m)) => emit_error(&c, &m, 1),
+            }
+        }
+        "inspect" => {
+            let Some(snap) = opt_flag(rest, "--snapshot").or_else(|| rest.first().filter(|a| !a.starts_with('-')).cloned()) else {
+                return emit_error("INVALID_ARGUMENT", "Indica --snapshot <id>", 1);
+            };
+            match backup_mgr.inspect_snapshot(&snap, opt_flag(rest, "--repo-dir").as_deref()) {
+                Ok(v) => emit_ok_value(v),
+                Err((c, m)) => emit_error(&c, &m, 1),
+            }
+        }
+        "diff" => {
+            let Some(snap) = opt_flag(rest, "--snapshot").or_else(|| rest.first().filter(|a| !a.starts_with('-')).cloned()) else {
+                return emit_error("INVALID_ARGUMENT", "Indica --snapshot <id>", 1);
+            };
+            match backup_mgr.diff_snapshot(&snap, opt_flag(rest, "--path").as_deref(), opt_flag(rest, "--repo-dir").as_deref()) {
+                Ok(v) => emit_ok_value(v),
+                Err((c, m)) => emit_error(&c, &m, 1),
+            }
+        }
+        "restore" => {
+            let Some(snap) = opt_flag(rest, "--snapshot").or_else(|| rest.first().filter(|a| !a.starts_with('-')).cloned()) else {
+                return emit_error("INVALID_ARGUMENT", "Indica --snapshot <id>", 1);
+            };
+            match backup_mgr.restore_snapshot(
+                &snap,
+                opt_flag(rest, "--target").as_deref(),
+                opt_flag(rest, "--path").as_deref(),
+                opt_flag(rest, "--branch").as_deref(),
+                opt_flag(rest, "--push-to").as_deref(),
+                opt_flag(rest, "--repo-dir").as_deref(),
+                None,
+            ) {
+                Ok(v) => emit_ok_value(v),
+                Err((c, m)) => emit_error(&c, &m, 1),
+            }
+        }
+        "cloud" => cmd_backup_cloud(cloud_mgr, rest),
+        other => emit_error("INVALID_ARGUMENT", &format!("Subcomando 'backup' desconocido: {}", other), 1),
+    }
+}
+
+fn cmd_backup_cloud(cloud_mgr: &CloudBackupManager, args: &[String]) -> i32 {
+    let Some(sub) = args.first().map(String::as_str) else {
+        return emit_error("INVALID_ARGUMENT", "Falta subcomando de 'backup cloud' (init-key|set-credentials|configure|push|list|restore)", 1);
+    };
+    let rest = &args[1..];
+    match sub {
+        "init-key" => match cloud_mgr.init_key(opt_flag(rest, "--passphrase").as_deref()) {
+            Ok(v) => emit_ok_value(v),
+            Err((c, m)) => emit_error(&c, &m, 1),
+        },
+        "set-credentials" => match cloud_mgr.set_credentials(
+            opt_flag(rest, "--username").as_deref(),
+            opt_flag(rest, "--password").as_deref(),
+            opt_flag(rest, "--access-key").as_deref(),
+            opt_flag(rest, "--secret-key").as_deref(),
+        ) {
+            Ok(v) => emit_ok_value(v),
+            Err((c, m)) => emit_error(&c, &m, 1),
+        },
+        "configure" => {
+            let Some(provider) = opt_flag(rest, "--provider") else {
+                return emit_error("INVALID_ARGUMENT", "Indica --provider <folder|gdrive|onedrive|s3|r2|nextcloud|rclone>", 1);
+            };
+            let Some(target) = opt_flag(rest, "--target") else {
+                return emit_error("INVALID_ARGUMENT", "Indica --target <ruta|url|bucket>", 1);
+            };
+            let auto_cloud = opt_flag(rest, "--auto").map(|v| v == "on");
+            match cloud_mgr.configure(
+                &provider,
+                &target,
+                opt_flag(rest, "--endpoint").as_deref(),
+                opt_flag(rest, "--region").as_deref(),
+                auto_cloud,
+            ) {
+                Ok(v) => emit_ok_value(v),
+                Err((c, m)) => emit_error(&c, &m, 1),
+            }
+        }
+        "push" => match cloud_mgr.push_snapshot(opt_flag(rest, "--repo-dir").as_deref()) {
+            Ok(v) => emit_ok_value(v),
+            Err((c, m)) => emit_error(&c, &m, 1),
+        },
+        "list" => match cloud_mgr.list_remote(opt_flag(rest, "--prefix").as_deref().unwrap_or("")) {
+            Ok(v) => emit_ok_value(v),
+            Err((c, m)) => emit_error(&c, &m, 1),
+        },
+        "restore" => {
+            let Some(remote_key) = opt_flag(rest, "--remote-key").or_else(|| rest.first().filter(|a| !a.starts_with('-')).cloned()) else {
+                return emit_error("INVALID_ARGUMENT", "Indica --remote-key <clave>", 1);
+            };
+            let Some(target) = opt_flag(rest, "--target") else {
+                return emit_error("INVALID_ARGUMENT", "Indica --target <directorio>", 1);
+            };
+            match cloud_mgr.restore_remote(&remote_key, &target) {
+                Ok(v) => emit_ok_value(v),
+                Err((c, m)) => emit_error(&c, &m, 1),
+            }
+        }
+        other => emit_error("INVALID_ARGUMENT", &format!("Subcomando 'backup cloud' desconocido: {}", other), 1),
     }
 }
 
@@ -1053,6 +1261,51 @@ mod tests {
         let loaded = cache.load_valid(188899581, &["Norma".to_string()], &perms).unwrap();
         assert_eq!(loaded.token, "ghs_rust_f2_secreto");
         cache.clear();
+
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn fase_r3_backup_local_cifrado_y_nube_carpeta() {
+        let root = temp_dir("r3_bkp");
+        let cfg_dir = root.join("cfg");
+        let data_dir = root.join("data");
+        let sync_dir = root.join("sync_cloud");
+        fs::create_dir_all(&cfg_dir).unwrap();
+        fs::create_dir_all(&data_dir).unwrap();
+
+        // 1. Detección de comando destructivo y política
+        let (destr, _) = is_destructive_command(&["git".to_string(), "reset".to_string(), "--hard".to_string()]);
+        assert!(destr);
+        let (destr_gh, _) = is_destructive_command(&["gh".to_string(), "repo".to_string(), "delete".to_string(), "x".to_string()]);
+        assert!(destr_gh);
+        let (safe, _) = is_destructive_command(&["git".to_string(), "status".to_string()]);
+        assert!(!safe);
+
+        let bkp = GitBackupManager::new(&data_dir, &cfg_dir, "testr3");
+        let cfg_res = bkp.configure(Some(true), Some(false), Some(14), Some(60), Some(512)).unwrap();
+        assert_eq!(cfg_res["short_ttl_days"], 14);
+        assert_eq!(cfg_res["long_enabled"], false);
+
+        // 2. Cifrado autenticado GTMENC1 (AES-256-GCM + PBKDF2-HMAC-SHA256)
+        let secret = b"clave-maestra-super-segura-123";
+        let plain = b"contenido-de-bundle-git-prueba";
+        let enc = crypto::encrypt_gtmenc_bytes(plain, secret).unwrap();
+        assert!(enc.starts_with(b"GTMENC1"));
+        let dec = crypto::decrypt_gtmenc_bytes(&enc, secret).unwrap();
+        assert_eq!(dec, plain);
+        assert!(crypto::decrypt_gtmenc_bytes(&enc, b"clave-incorrecta-0000").is_err());
+
+        // 3. Almacenes y configuración Cloud E2EE
+        let cloud = CloudBackupManager::new(&data_dir, &cfg_dir, "testr3");
+        let k_res = cloud.init_key(Some("clave-maestra-super-segura-123")).unwrap();
+        assert_eq!(k_res["configured"], true);
+        let c_res = cloud
+            .set_credentials(Some("user"), Some("app-pass"), Some("ak"), Some("sk"))
+            .unwrap();
+        assert_eq!(c_res["configured"], true);
+        cloud.configure("folder", &sync_dir.to_string_lossy(), None, None, Some(true)).unwrap();
+        assert!(cloud.is_auto_cloud_enabled());
 
         let _ = fs::remove_dir_all(&root);
     }
