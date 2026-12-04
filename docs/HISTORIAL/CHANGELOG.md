@@ -2,6 +2,13 @@
 
 Registro cronológico inverso de los cambios relevantes del proyecto. El resumen de cambios se mantiene en el [CHANGELOG.md](../../CHANGELOG.md) de la raíz.
 
+## 2026-12-04 — Licencia dual (EUPL-1.2 | AGPL-3.0), NOTICE y DCO
+
+| Área | Cambio | Estado |
+|---|---|---|
+| Licencias y gobernanza | Replicado el modelo de `Ydalgo/Norma`: `LICENSING.md`, `LICENSE-EUPL-1.2.txt`, `LICENSE-AGPL-3.0.txt`, `NOTICE` y `DCO` | Implementado |
+| Empaquetado | Actualizados `README.md`, `CONTRIBUTING.md`, `pyproject.toml` y `herramientas/empaquetar.py` | Implementado |
+
 ## 2026-12-04 — Detección DCO/CLA (`gtm git contrib-check` y `--signoff`)
 
 | Área | Cambio | Estado |

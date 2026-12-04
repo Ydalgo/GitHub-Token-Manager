@@ -8,7 +8,7 @@ Este documento establece las normas y procedimientos para colaborar en el proyec
 
 El objetivo es que cualquier persona pueda comprender cómo contribuir y qué criterios debe respetar antes de proponer o incorporar cambios.
 
-GitHub Token Manager es un proyecto de software libre distribuido bajo licencia GNU General Public License v3.0 (GPL-3.0).
+GitHub Token Manager es un proyecto de software libre distribuido bajo **licencia dual `EUPL-1.2 | AGPL-3.0-or-later`** (consulta [`LICENSING.md`](LICENSING.md) y [`NOTICE`](NOTICE)). Toda contribución debe certificarse bajo el **Developer Certificate of Origin v1.1** ([`DCO`](DCO)) firmando cada commit con `git commit -s` (`Signed-off-by: Nombre <correo>`).
 
 ## 2. Principios generales
 

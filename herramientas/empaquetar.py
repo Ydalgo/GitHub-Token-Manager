@@ -11,7 +11,18 @@ import zipfile
 from pathlib import Path
 
 _INCLUDE_DIRS = ("src", "herramientas", "recursos", "runtime", "binarios")
-_INCLUDE_FILES = ("lanzador.cmd", "README.md", "LICENSE", "pyproject.toml", "AGENTS.md")
+_INCLUDE_FILES = (
+    "lanzador.cmd",
+    "README.md",
+    "NOTICE",
+    "DCO",
+    "LICENSING.md",
+    "LICENSE-EUPL-1.2.txt",
+    "LICENSE-AGPL-3.0.txt",
+    "LICENSE",
+    "pyproject.toml",
+    "AGENTS.md",
+)
 _EXCLUDE_PARTS = {"__pycache__", ".git", ".venv", "venv", "datos", "compilaciones", "tmp_tests", "tmp_pip"}
 
 

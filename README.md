@@ -2,7 +2,7 @@
 
 > **Administrador multiplataforma de GitHub Apps, sesiones seguras y tokens temporales de acceso a repositorios.** Diseñado para funcionar en **Windows y Ubuntu**, con independencia de las herramientas y agentes de programación que utilice cada usuario.
 
-[![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](https://www.gnu.org/licenses/gpl-3.0)
+[![License: EUPL-1.2 or AGPL-3.0](https://img.shields.io/badge/License-EUPL--1.2%20%7C%20AGPL--3.0-blue.svg)](LICENSING.md)
 ![Estado](https://img.shields.io/badge/estado-F0%2BF1%2BF2%20%2B%20CI%20Multiplataforma-brightgreen)
 ![Plataforma](https://img.shields.io/badge/plataforma-Windows%20%7C%20Ubuntu-lightgrey)
 [![Invítame a un café](https://img.shields.io/badge/%E2%98%95%20Inv%C3%ADtame%20a%20un%20caf%C3%A9-PayPal-00457C?logo=paypal&logoColor=white)](https://paypal.me/ydalgo)
@@ -206,7 +206,7 @@ Las decisiones de diseño, revisión, publicación y mantenimiento corresponden 
 
 ## 12. Invítame a un café
 
-GitHub Token Manager es software libre (**GPL-3.0**) y sin telemetría. Si el proyecto te resulta útil y quieres apoyar de forma voluntaria su desarrollo y mantenimiento, puedes invitarme a un café:
+GitHub Token Manager es software libre (**EUPL-1.2 | AGPL-3.0**) y sin telemetría. Si el proyecto te resulta útil y quieres apoyar de forma voluntaria su desarrollo y mantenimiento, puedes invitarme a un café:
 
 [![Invítame a un café](https://img.shields.io/badge/%E2%98%95%20Inv%C3%ADtame%20a%20un%20caf%C3%A9-PayPal-00457C?logo=paypal&logoColor=white)](https://paypal.me/ydalgo)
 [![Volver arriba](https://img.shields.io/badge/%E2%AC%86%EF%B8%8F%20Volver%20arriba-Inicio-555555)](#github-token-manager)
