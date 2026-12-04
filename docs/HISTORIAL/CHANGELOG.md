@@ -2,6 +2,14 @@
 
 Registro cronológico inverso de los cambios relevantes del proyecto. El resumen de cambios se mantiene en el [CHANGELOG.md](../../CHANGELOG.md) de la raíz.
 
+## 2026-12-04 — CI multiplataforma, ADR-0006 y fichas de módulos
+
+| Área | Cambio | Estado |
+|---|---|---|
+| CI/CD | `.github/workflows/ci.yml`: matriz automática en `ubuntu-latest` y `windows-latest` con Python 3.12 | Implementado |
+| Decisiones | `ADR-0006`: almacenamiento seguro de sesión, caché F2 y perfiles multi-proyecto | Aprobado |
+| Módulos | Fichas técnicas `docs/MODULOS/session_store.md` y `docs/MODULOS/cli_y_menu.md`, e índice actualizado | Documentado |
+
 ## 2026-12-04 — Ciclo completo F2 (caché y revocación) y perfiles multi-proyecto
 
 | Área | Cambio | Estado |
