@@ -5,7 +5,7 @@
 - **Nombre:** GitHub Token Manager
 - **Repositorio:** https://github.com/Ydalgo/GitHub-Token-Manager
 - **Descripción:** Administrador multiplataforma de credenciales temporales y acceso a repositorios GitHub.
-- **Licencia:** GPL-3.0
+- **Licencia:** Dual (`EUPL-1.2` o `AGPL-3.0-or-later`, ver `LICENSING.md`).
 - **Plataformas objetivo:** Windows y Ubuntu.
 - **Idioma del proyecto:** Español.
 - **Estado:** Fase inicial de planificación y diseño.

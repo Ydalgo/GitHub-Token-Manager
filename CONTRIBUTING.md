@@ -242,7 +242,7 @@ Los agentes no deberán:
 
 ## 14. Licencia y propiedad intelectual
 
-Las contribuciones deberán ser compatibles con la licencia GPL-3.0 del proyecto.
+Las contribuciones deberán ser compatibles con la licencia dual del proyecto (`EUPL-1.2` o `AGPL-3.0-or-later`, consulta `LICENSING.md` y `DCO`).
 
 No se incorporará código, documentación, imágenes o recursos de terceros sin comprobar previamente sus condiciones de uso y redistribución.
 
