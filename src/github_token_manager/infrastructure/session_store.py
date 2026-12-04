@@ -210,9 +210,9 @@ class ProjectBindingStore:
         return resolved.lower() if os.name == "nt" else resolved
 
     def list_bindings(self) -> dict[str, str]:
-        if not self._file_path.is_file():
-            return {}
         try:
+            if not self._file_path.is_file():
+                return {}
             data = json.loads(self._file_path.read_text(encoding="utf-8"))
         except (OSError, ValueError):
             return {}
