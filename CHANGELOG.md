@@ -10,6 +10,22 @@ Mientras el proyecto no tenga una primera versión funcional, los cambios corres
 
 ---
 
+## [0.1.0] — 2026-12-04
+
+### Añadido
+
+- Almacenamiento seguro de sesión (`FileSessionStore`) con cifrado DPAPI en Windows y permisos `0600` en POSIX ([ADR-0006](docs/DECISIONES/ADR-0006-almacenamiento-sesion-y-perfiles.md)).
+- Comandos `start`, `logout`, `git-credential`, `exec` (`GIT_CONFIG_COUNT` en memoria) y `menu` interactivo (0–10).
+- Ciclo completo F2 de tokens temporales de instalación (`app token`, caché cifrada con renovación automática a los 5 min, `app revoke` vía `DELETE /installation/token`).
+- Perfiles multi-proyecto (`--profile` / `GTM_PROFILE`) y campo opcional `oauth_client_id` en `config.json`.
+- Verificación de herramientas e integridad SHA-256 (`tools status`, `tools verify`, `tools install` con protección ZipSlip/TarSlip) y lanzador `herramientas/ubuntu/lanzador.sh`.
+- CI multiplataforma en `.github/workflows/ci.yml` (`ubuntu-latest` y `windows-latest`) y suite de conformidad `gtm/v1` (75 pruebas en verde).
+
+### Corregido
+
+- Cabecera `Accept: application/json` en `/login/device/code` (`oauth.py`), apertura automática del navegador en `LoginUseCase`, reenvío de `--scope` (`repo workflow`) y detección de rama actual en `menu.py`.
+- Limpieza de temporales (`tmp_pip/`, `tmp_tests/`) y consolidación en `lanzador.cmd` como lanzador único en Windows.
+
 ## [Sin versión] — 2026-12-02
 
 ### Añadido
