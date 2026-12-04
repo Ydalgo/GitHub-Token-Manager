@@ -173,6 +173,23 @@ class ToolsAndIntegrityTest(unittest.TestCase):
         self.assertIn("src/pkg/__init__.py", names)
         self.assertFalse(any("__pycache__" in n or "datos/" in n for n in names))
 
+    def test_benchmark_tokens_produce_ahorro_real(self) -> None:
+        import importlib.util
+
+        repo_root = Path(__file__).resolve().parents[2]
+        script = repo_root / "herramientas" / "benchmark_tokens.py"
+        spec = importlib.util.spec_from_file_location("benchmark_tokens", script)
+        mod = importlib.util.module_from_spec(spec)
+        assert spec and spec.loader
+        spec.loader.exec_module(mod)
+
+        report = mod.run_benchmark(repo_root)
+        self.assertEqual(report["schema"], "gtm/benchmark-v1")
+        self.assertGreater(report["summary"]["total_tokens_saved"], 0)
+        self.assertGreater(report["summary"]["total_savings_pct"], 50.0)
+        md = mod.format_markdown(report)
+        self.assertIn("Benchmark de ahorro de tokens", md)
+
 
 if __name__ == "__main__":
     unittest.main()

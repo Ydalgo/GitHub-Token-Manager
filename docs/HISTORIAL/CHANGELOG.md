@@ -2,6 +2,13 @@
 
 Registro cronológico inverso de los cambios relevantes del proyecto. El resumen de cambios se mantiene en el [CHANGELOG.md](../../CHANGELOG.md) de la raíz.
 
+## 2026-12-04 — Benchmark reproducible de ahorro de tokens
+
+| Área | Cambio | Estado |
+|---|---|---|
+| Benchmark | `herramientas/benchmark_tokens.py` y `docs/PRUEBAS/benchmark_tokens.md` (93.54 % de ahorro medido) | Verificado |
+| Pruebas | Suite completa con 82 pruebas (70 unitarias, 8 integración, 4 conformidad) | En verde |
+
 ## 2026-12-04 — Caducidad local de sesión (TTL 1 hora) y roadmap Git local
 
 | Área | Cambio | Estado |
