@@ -95,10 +95,20 @@ $env:PYTHONPATH = "src"
 python -m unittest discover -s tests -v
 ```
 
-Estado actual: 28 pruebas en verde (dominio, casos de uso, CLI, firma JWT, configuración, regla de dependencia e integración con servidor simulado de GitHub). El detalle y las ejecuciones registradas están en `docs/PRUEBAS/estrategia_pruebas.md`.
+Estado actual: 75 pruebas en verde (63 unitarias, 8 de integración y 4 de conformidad sobre `gtm/v1`). El detalle y las ejecuciones registradas están en `docs/PRUEBAS/estrategia_pruebas.md`.
 
 Reglas: la presentación no contiene reglas de negocio, y la regla de dependencia entre capas se comprueba con una prueba automática.
 
 Validación de Markdown: al contar encabezados se deben ignorar las líneas dentro de bloques de código (cercas ```), para no tratar un comentario `#` de un script como un H1.
 
 Si cambia el sistema de pruebas, se actualizarán este apartado y la estrategia de pruebas.
+
+## 6. Uso rápido para agentes de IA
+
+Cualquier agente puede operar con GitHub usando este repositorio desde cualquier proyecto sin leer credenciales ni tocar `.git/config`:
+
+- **Comprobar / iniciar sesión:** `.\lanzador.cmd start` (o `herramientas/ubuntu/lanzador.sh start`)
+- **Ejecutar `git` o `gh` autenticado:** `.\lanzador.cmd exec -- git push origin main`
+- **Token temporal acotado (GitHub App):** `.\lanzador.cmd app token --installation-id <ID> --repo <REPO> --perm contents=write --save-session`
+- **Multi-proyecto:** añade `--profile <nombre>` antes del subcomando para aislar configuración y sesión.
+- **Skill para Antigravity:** plantilla lista en `recursos/antigravity/github-token-manager/SKILL.md`.

@@ -26,6 +26,18 @@
 
 ---
 
+## Inicio rápido en cualquier proyecto
+
+1. **Clona o descarga el repositorio** (requiere Python 3.10+; opcionalmente `pip install PyJWT cryptography` si usarás GitHub Apps).
+2. **Inicia el gestor** desde la carpeta del proyecto que quieras o haciendo doble clic:
+   - **Windows:** `.\lanzador.cmd` (menú interactivo) o `.\lanzador.cmd start` (sesión directa).
+   - **Ubuntu:** `./herramientas/ubuntu/lanzador.sh` (menú interactivo) o `./herramientas/ubuntu/lanzador.sh start`.
+3. **Usa `git` o `gh` en cualquier repositorio** sin guardar tokens en claro:
+   - `.\lanzador.cmd exec -- git push`
+   - Con perfiles separados por proyecto: `.\lanzador.cmd --profile trabajo exec -- git push`
+
+---
+
 ## 1. Objetivo del proyecto
 
 La finalidad de GitHub Token Manager es proporcionar una herramienta sencilla, controlada y segura para gestionar el acceso de aplicaciones, herramientas y agentes externos a repositorios de GitHub.

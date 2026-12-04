@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 from typing import Callable
 
@@ -104,7 +105,8 @@ def _ensure_git_identity(input_fn: Callable[[str], str], output_fn: Callable[[st
         return
     output_fn("Git necesita un nombre y correo para firmar los commits.")
     if not name:
-        name = input_fn("Nombre de autor para git [Ydalgo]: ").strip() or "Ydalgo"
+        default_name = os.environ.get("USERNAME") or os.environ.get("USER") or "usuario"
+        name = input_fn(f"Nombre de autor para git [{default_name}]: ").strip() or default_name
         subprocess.run(["git", "config", "--local", "user.name", name], check=False)
     if not email:
         default_email = f"{name}@users.noreply.github.com"
