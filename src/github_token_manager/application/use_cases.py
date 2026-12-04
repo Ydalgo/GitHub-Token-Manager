@@ -588,6 +588,17 @@ class CreateInstallationTokenUseCase:
         save_session: bool = False,
         force_refresh: bool = False,
     ) -> dict:
+        if repositories:
+            normalized_repos: list[str] = []
+            for raw_repo in repositories:
+                item = raw_repo.strip().rstrip("/").removesuffix(".git")
+                if "/" in item:
+                    item = item.rsplit("/", 1)[-1]
+                if not item:
+                    raise UsageError("INVALID_ARGUMENT", f"Nombre de repositorio inválido: '{raw_repo}'")
+                normalized_repos.append(item)
+            repositories = normalized_repos
+
         if not force_refresh:
             cached_entry = self._valid_cached(installation_id, repositories, permissions)
             if cached_entry is not None:

@@ -364,6 +364,19 @@ class SecurityAndF2Test(unittest.TestCase):
         with self.assertRaises(UsageError):
             mgr.restore_snapshot(snap, path="../../etc/passwd", target_dir=str(self.dir / "out"), repo_dir=str(repo))
 
+    def test_app_token_normaliza_owner_repo_a_solo_nombre(self) -> None:
+        gh = _FakeGitHubF2()
+        uc = CreateInstallationTokenUseCase(
+            _FakeConfigStore(),
+            _FakeKeyProvider(),
+            _FakeSigner(),
+            _FakeClock(),
+            gh,
+        )
+        res = uc.execute(188899581, repositories=["Ydalgo/Norma", "https://github.com/Ydalgo/Demo.git"])
+        self.assertTrue(res["ok"])
+        self.assertEqual(gh.last_call["repositories"], ["Norma", "Demo"])
+
 
 if __name__ == "__main__":
     unittest.main()

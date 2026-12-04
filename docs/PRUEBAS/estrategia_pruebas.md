@@ -1,6 +1,6 @@
 # Estrategia de pruebas
 
-> **Estado:** suite en verde con 105 pruebas (93 unitarias, 8 de integración y 4 de conformidad). Verificada en Windows local, en Linux (Docker `python:3.12-slim`), en GitHub Actions (`ubuntu-latest` y `windows-latest`) y con pruebas reales de extremo a extremo contra la API de GitHub para el flujo F2 (`app installations`, `app token` acotado, rechazo 403 en otro repositorio y `app revoke`).
+> **Estado:** suite en verde con 106 pruebas (94 unitarias, 8 de integración y 4 de conformidad). Verificada en Windows local, en Linux (Docker `python:3.12-slim`), en GitHub Actions (`ubuntu-latest` y `windows-latest`) y con pruebas reales de extremo a extremo contra la API de GitHub para el flujo F2 (`app installations`, `app token` acotado, rechazo 403 en otro repositorio y `app revoke`).
 
 ## 1. Objetivos
 
@@ -85,6 +85,7 @@ Nota: la instalación editable (`python -m pip install -e .`) falló en este ent
 | 2026-12-04 | Windows, Python 3.12.10 | `$env:PYTHONPATH="src"; $env:NO_PROXY="127.0.0.1,localhost"; python -m unittest discover -s tests -v` | 103 pruebas OK (91 unitarias, 8 integración, 4 conformidad) tras allowlist `git`/`gh`, bloqueo ramas protegidas y `audit.jsonl` |
 | 2026-12-04 | Windows, Python 3.12.10 | `$env:PYTHONPATH="src"; $env:NO_PROXY="127.0.0.1,localhost"; python -m unittest discover -s tests -v` | 104 pruebas OK (92 unitarias, 8 integración, 4 conformidad) tras `ADR-0010` (Nextcloud WebDAV, Cloudflare R2 / S3 SigV4 y credenciales cifradas) |
 | 2026-12-04 | Windows, Python 3.12.10 | `$env:PYTHONPATH="src"; $env:NO_PROXY="127.0.0.1,localhost"; python -m unittest discover -s tests -v` | 105 pruebas OK (93 unitarias, 8 integración, 4 conformidad) tras motores Nivel 2 (jornada) y Nivel 3 (`gtm-broker`) |
+| 2026-12-04 | Windows, Python 3.12.10 | `$env:PYTHONPATH="src"; $env:NO_PROXY="127.0.0.1,localhost"; python -m unittest discover -s tests -v` | 106 pruebas OK (94 unitarias, 8 integración, 4 conformidad) tras normalizar `--repo owner/name` en `app token` |
 
 Interpretación: F0 y F1 (más diagnóstico) están en verde con datos simulados o claves de prueba. `doctor --network` contacta con la API real de GitHub; con la clave de prueba obtiene un 404 esperado porque no corresponde a ninguna app real, pero confirma que la conexión funciona.
 

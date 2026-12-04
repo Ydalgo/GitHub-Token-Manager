@@ -29,6 +29,7 @@ Registro cronológico inverso de los cambios relevantes del proyecto. El resumen
 | Anti-prompt-injection | Lista blanca `git`/`gh` por defecto en `gtm exec` (`BINARY_NOT_ALLOWED`), bloqueo de `push --force` sobre `main`/`master`/`release/*` (`PROTECTED_BRANCH_BLOCKED`) y registro `audit.jsonl` encadenado por SHA-256 (`gtm audit verify`) | Implementado |
 | Nube nativa (`ADR-0010`) | `NextcloudWebDavCloudProvider` (WebDAV HTTPS), `S3CompatibleCloudProvider` (Cloudflare R2 y AWS S3 con firma SigV4), `CloudCredentialStore` (DPAPI/`0600`), subida automática `--auto on|off`, submenú en `menu.py` y pruebas HTTP simuladas (suite en **104 pruebas en verde**) | Implementado |
 | Niveles 2 y 3 (`ADR-0009`) | `PemUnlockSessionStore` (`.pem.l2` AES-256-GCM + `gtm app unlock|lock`), `broker.py` (`GtmBrokerServer` + `BrokerTokenSigner` + `gtm broker start|status`) y suite en **105 pruebas en verde** | Implementado |
+| Corrección CLI (`--repo`) | `CreateInstallationTokenUseCase` normaliza `owner/repo` o URL `.git` al nombre corto exigido por GitHub (`422` evitado); suite en **106 pruebas en verde** | Implementado |
 
 ## 2026-12-04 — Verificación real de F2 (aislamiento y revocación) e IDEA-001
 
