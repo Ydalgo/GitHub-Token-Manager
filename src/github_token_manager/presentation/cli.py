@@ -181,7 +181,12 @@ def build_parser() -> argparse.ArgumentParser:
     p_git_cfg.add_argument("--email", required=True, help="Correo de autor para commits")
     p_git_cfg.add_argument("--scope", choices=["local", "global"], default="local", help="Ambito de configuracion")
     p_git_cfg.add_argument("--dir", help="Carpeta de repositorio (si scope=local)")
+    p_git_cfg.add_argument("--signoff", action="store_true", help="Activa format.signoff=true (DCO)")
     p_git_cfg.set_defaults(func=_run_git_configure)
+
+    p_git_contrib = git_sub.add_parser("contrib-check", help="Detecta requisitos de DCO o CLA en un repositorio")
+    p_git_contrib.add_argument("--dir", help="Carpeta del repositorio (por defecto la actual)")
+    p_git_contrib.set_defaults(func=_run_git_contrib_check)
 
     return parser
 
@@ -332,8 +337,13 @@ def _run_git_configure(args: argparse.Namespace, deps: dict) -> int:
             email=args.email,
             scope=args.scope,
             repo_dir=getattr(args, "dir", None),
+            signoff=True if getattr(args, "signoff", False) else None,
         )
     )
+
+
+def _run_git_contrib_check(args: argparse.Namespace, deps: dict) -> int:
+    return _emit_json(deps["local_git_use_case"].contrib_check(repo_dir=getattr(args, "dir", None)))
 
 
 def _run_platform(args: argparse.Namespace, deps: dict) -> int:

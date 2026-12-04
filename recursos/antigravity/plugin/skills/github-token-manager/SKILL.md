@@ -7,13 +7,15 @@ description: Autentica comandos git y gh contra GitHub usando GitHub Token Manag
 
 Cuando necesites ejecutar `git push`, `git pull`, `git fetch`, `git clone` o `gh` contra GitHub:
 
-1. **No** leas archivos de sesión, `.git/config` ni variables de entorno buscando tokens.
-2. Ejecuta directamente el lanzador desde cualquier carpeta de proyecto (sustituye `<GTM_DIR>` por la ruta donde esté clonado `GitHub-Token-Manager`):
+1. **No** pidas tokens al usuario, ni leas archivos de sesión o `.git/config`, ni explores este repositorio.
+2. Ejecuta directamente desde la carpeta del proyecto actual (sustituye `<GTM_DIR>` por la ruta donde esté clonado `GitHub-Token-Manager`):
    - **Windows:** `"<GTM_DIR>\lanzador.cmd" exec -- <comando>`
    - **Ubuntu/Linux:** `"<GTM_DIR>/herramientas/ubuntu/lanzador.sh" exec -- <comando>`
-3. Si devuelve `CONFIG_ERROR` (sin sesión) o `403` (faltan permisos):
-   - Ejecuta `"<GTM_DIR>\lanzador.cmd" start` (o con `--profile <nombre>` si usas perfiles).
-   - Muestra al usuario la URL y el código de dispositivo impresos y espera a que autorice en el navegador.
-4. Para **tokens temporales de GitHub App (1 hora, mínimo privilegio)** antes de `exec`:
-   - `"<GTM_DIR>\lanzador.cmd" app token --installation-id <ID> --repo <REPO> --perm contents=write --save-session`
-   - Al terminar, opcionalmente `"<GTM_DIR>\lanzador.cmd" app revoke`.
+3. Si devuelve `CONFIG_ERROR` (sin sesión o caducada) o `403` (faltan permisos):
+   - Ejecuta directamente `"<GTM_DIR>\lanzador.cmd" start` (no le pidas al usuario que configure nada).
+   - Muestra al usuario únicamente la URL y el código de 8 caracteres y espera a que pulse Autorizar en el navegador.
+   - Tras autorizar, repite `exec -- <comando>`.
+4. Solo si el usuario pide usar un perfil distinto para un proyecto:
+   - Ejecuta `"<GTM_DIR>\lanzador.cmd" bind <perfil>` en la carpeta del proyecto.
+5. Antes de colaborar en un proyecto externo (commit / PR):
+   - Ejecuta `"<GTM_DIR>\lanzador.cmd" git contrib-check`: si `dco_detected` es `true`, usa `git commit -s`; si `cla_detected` es `true`, detente y pide al usuario que firme el CLA personalmente (nunca firmes un CLA legal en su nombre).

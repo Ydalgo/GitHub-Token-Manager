@@ -39,6 +39,7 @@ from github_token_manager.infrastructure.oauth import GitHubOAuthDeviceFlow
 from github_token_manager.infrastructure.clock import SystemClock
 from github_token_manager.infrastructure.github_api import UrllibGitHubApiClient
 from github_token_manager.infrastructure.git_local import (
+    check_contribution_policy,
     check_git_installation,
     configure_git_identity,
     install_git_optional,
@@ -178,6 +179,7 @@ def main(argv: list[str] | None = None) -> int:
             install_git_optional,
             configure_git_identity,
             Path(__file__).resolve().parents[2],
+            contrib_checker=check_contribution_policy,
         ),
         "config_dir": info.config_dir,
     }

@@ -48,6 +48,8 @@ def _skill_markdown(launcher: str) -> str:
         f"   - Tras autorizar, repite `{launcher} exec -- <comando>`.\n"
         "4. Solo si el usuario pide usar un perfil distinto para un proyecto:\n"
         f"   - Ejecuta `{launcher} bind <perfil>` en la carpeta del proyecto.\n"
+        "5. Antes de colaborar en un proyecto externo (commit / PR):\n"
+        f"   - Ejecuta `{launcher} git contrib-check`: si `dco_detected` es `true`, usa `git commit -s`; si `cla_detected` es `true`, detente y pide al usuario que firme el CLA personalmente (nunca firmes un CLA legal en su nombre).\n"
     )
 
 

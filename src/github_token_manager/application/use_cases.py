@@ -671,13 +671,14 @@ class AgentIntegrationUseCase:
 
 
 class LocalGitUseCase:
-    """Comprobación, descarga/instalación opcional y configuración opcional de Git local."""
+    """Comprobación, descarga/instalación opcional, DCO/CLA y configuración de Git local."""
 
-    def __init__(self, checker, installer, configurator, project_root: Path) -> None:
+    def __init__(self, checker, installer, configurator, project_root: Path, contrib_checker=None) -> None:
         self._checker = checker
         self._installer = installer
         self._configurator = configurator
         self._root = project_root
+        self._contrib_checker = contrib_checker
 
     def status(self) -> dict:
         return {"schema": "gtm/v1", "ok": True, "data": self._checker(self._root)}
@@ -689,9 +690,21 @@ class LocalGitUseCase:
             "data": self._installer(url, expected_sha256, self._root, filename=filename),
         }
 
-    def configure(self, name: str, email: str, scope: str = "local", repo_dir: str | None = None) -> dict:
+    def configure(
+        self,
+        name: str,
+        email: str,
+        scope: str = "local",
+        repo_dir: str | None = None,
+        signoff: bool | None = None,
+    ) -> dict:
         return {
             "schema": "gtm/v1",
             "ok": True,
-            "data": self._configurator(name, email, scope=scope, repo_dir=repo_dir),
+            "data": self._configurator(name, email, scope=scope, repo_dir=repo_dir, signoff=signoff),
         }
+
+    def contrib_check(self, repo_dir: str | None = None) -> dict:
+        if self._contrib_checker is None:
+            raise UsageError("INTERNAL_ERROR", "Comprobador DCO/CLA no disponible")
+        return {"schema": "gtm/v1", "ok": True, "data": self._contrib_checker(repo_dir)}

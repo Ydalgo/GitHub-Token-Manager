@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import subprocess
 from pathlib import Path
 
@@ -45,8 +46,9 @@ def configure_git_identity(
     email: str,
     scope: str = "local",
     repo_dir: str | None = None,
+    signoff: bool | None = None,
 ) -> dict:
-    """Configura opcionalmente `user.name` y `user.email` en Git local o global."""
+    """Configura opcionalmente `user.name`, `user.email` y `format.signoff` en Git."""
     if scope not in ("local", "global"):
         raise UsageError("INVALID_ARGUMENT", "El ámbito debe ser 'local' o 'global'")
     clean_name = name.strip()
@@ -59,7 +61,80 @@ def configure_git_identity(
     p2 = subprocess.run(["git", "config", flag, "user.email", clean_email], cwd=cwd, capture_output=True, text=True)
     if p1.returncode != 0 or p2.returncode != 0:
         raise UsageError("CONFIG_ERROR", "No se pudo guardar la configuración de Git en el ámbito indicado")
-    return {"configured": True, "scope": scope, "user_name": clean_name, "user_email": clean_email}
+    if signoff is True:
+        subprocess.run(["git", "config", flag, "format.signoff", "true"], cwd=cwd, capture_output=True, text=True)
+    elif signoff is False:
+        subprocess.run(["git", "config", flag, "--unset", "format.signoff"], cwd=cwd, capture_output=True, text=True)
+    return {
+        "configured": True,
+        "scope": scope,
+        "user_name": clean_name,
+        "user_email": clean_email,
+        "signoff": signoff,
+    }
+
+
+def check_contribution_policy(repo_dir: str | None = None) -> dict:
+    """Detecta requisitos de DCO (`Signed-off-by`) o CLA en un repositorio."""
+    root = Path(repo_dir or os.getcwd()).resolve()
+    dco_detected = (root / ".github" / "dco.yml").is_file()
+    cla_detected = (root / ".github" / "cla.yml").is_file() or (root / ".cla").is_file()
+
+    for rel in ("CONTRIBUTING.md", ".github/CONTRIBUTING.md", ".github/PULL_REQUEST_TEMPLATE.md"):
+        candidate = root / rel
+        if candidate.is_file():
+            try:
+                text = candidate.read_text(encoding="utf-8", errors="ignore").lower()
+            except OSError:
+                continue
+            if "developer certificate of origin" in text or "signed-off-by" in text or " dco" in text:
+                dco_detected = True
+            if "contributor license agreement" in text or "cla-assistant" in text or "cla " in text:
+                cla_detected = True
+
+    signoff_enabled = False
+    identity_configured = False
+    try:
+        log_proc = subprocess.run(
+            ["git", "log", "-n", "5", "--format=%B"],
+            cwd=str(root),
+            capture_output=True,
+            text=True,
+            timeout=5,
+        )
+        if log_proc.returncode == 0 and "signed-off-by:" in log_proc.stdout.lower():
+            dco_detected = True
+        so_proc = subprocess.run(
+            ["git", "config", "format.signoff"],
+            cwd=str(root),
+            capture_output=True,
+            text=True,
+            timeout=5,
+        )
+        signoff_enabled = so_proc.stdout.strip().lower() == "true"
+        un = subprocess.run(["git", "config", "user.name"], cwd=str(root), capture_output=True, text=True, timeout=5)
+        ue = subprocess.run(["git", "config", "user.email"], cwd=str(root), capture_output=True, text=True, timeout=5)
+        identity_configured = bool(un.stdout.strip() and ue.stdout.strip())
+    except (OSError, subprocess.SubprocessError):
+        pass
+
+    actions: list[str] = []
+    if dco_detected:
+        actions.append("Usar 'git commit -s' (Signed-off-by) en los commits")
+    if cla_detected:
+        actions.append("El usuario humano debe revisar y firmar el CLA personalmente")
+    if not actions:
+        actions.append("Sin requisitos de DCO/CLA detectados")
+
+    return {
+        "path": str(root),
+        "dco_detected": dco_detected,
+        "cla_detected": cla_detected,
+        "signoff_enabled": signoff_enabled,
+        "identity_configured": identity_configured,
+        "requires_human_cla_signature": cla_detected,
+        "recommendation": "; ".join(actions),
+    }
 
 
 def install_git_optional(

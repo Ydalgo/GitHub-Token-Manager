@@ -17,6 +17,7 @@ from uuid import uuid4
 from github_token_manager.application.use_cases import LocalGitUseCase
 from github_token_manager.errors import UsageError
 from github_token_manager.infrastructure.git_local import (
+    check_contribution_policy,
     check_git_installation,
     configure_git_identity,
     install_git_optional,
@@ -102,6 +103,42 @@ class LocalGitTest(unittest.TestCase):
         finally:
             server.shutdown()
             server.server_close()
+
+    def test_contrib_check_detecta_dco_cla_y_activa_signoff(self) -> None:
+        repo = self.dir / "ext_repo"
+        (repo / ".github").mkdir(parents=True)
+        init = subprocess.run(["git", "init"], cwd=str(repo), capture_output=True, text=True)
+        if init.returncode != 0:
+            self.skipTest("git no disponible en este entorno")
+
+        (repo / "CONTRIBUTING.md").write_text(
+            "All commits must include a Signed-off-by line (Developer Certificate of Origin).\n"
+            "Contributors must also sign our Contributor License Agreement via cla-assistant.\n",
+            encoding="utf-8",
+        )
+        uc = LocalGitUseCase(
+            check_git_installation,
+            install_git_optional,
+            configure_git_identity,
+            self.dir,
+            contrib_checker=check_contribution_policy,
+        )
+        out = io.StringIO()
+        code = run(["git", "contrib-check", "--dir", str(repo)], deps={"local_git_use_case": uc, "stdout": out, "stderr": io.StringIO()})
+        self.assertEqual(code, 0)
+        data = json.loads(out.getvalue())["data"]
+        self.assertTrue(data["dco_detected"])
+        self.assertTrue(data["cla_detected"])
+        self.assertTrue(data["requires_human_cla_signature"])
+
+        out_cfg = io.StringIO()
+        code_cfg = run(
+            ["git", "configure", "--name", "Ada", "--email", "ada@example.org", "--dir", str(repo), "--signoff"],
+            deps={"local_git_use_case": uc, "stdout": out_cfg, "stderr": io.StringIO()},
+        )
+        self.assertEqual(code_cfg, 0)
+        so = subprocess.run(["git", "config", "--local", "format.signoff"], cwd=str(repo), capture_output=True, text=True)
+        self.assertEqual(so.stdout.strip(), "true")
 
 
 if __name__ == "__main__":

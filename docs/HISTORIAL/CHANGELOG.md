@@ -2,6 +2,14 @@
 
 Registro cronológico inverso de los cambios relevantes del proyecto. El resumen de cambios se mantiene en el [CHANGELOG.md](../../CHANGELOG.md) de la raíz.
 
+## 2026-12-04 — Detección DCO/CLA (`gtm git contrib-check` y `--signoff`)
+
+| Área | Cambio | Estado |
+|---|---|---|
+| Colaboración | `check_contribution_policy`, `gtm git contrib-check` y `--signoff` (`format.signoff=true`) | Implementado |
+| Skills | Regla DCO/CLA añadida en `agent_integrator.py` y `SKILL.md` (aviso obligatorio al humano para CLA) | Implementado |
+| Pruebas | Suite completa con 87 pruebas (75 unitarias, 8 integración, 4 conformidad) | En verde |
+
 ## 2026-12-04 — Compatibilidad con Git local (`gtm git` y opción 12 del menú)
 
 | Área | Cambio | Estado |
