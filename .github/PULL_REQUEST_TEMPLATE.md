@@ -61,6 +61,7 @@
 
 ## Lista de comprobación
 
+- [ ] Todos los commits están firmados con `git commit -s` (`Signed-off-by`) conforme al [DCO](../DCO)
 - [ ] Las pruebas se han ejecutado y su resultado está registrado
 - [ ] La documentación está actualizada y enlazada
 - [ ] No se han incluido archivos locales, binarios ni secretos
