@@ -113,10 +113,9 @@ GitHub CLI (`gh`) es opcional: el núcleo opera directamente contra la API ofici
 
 ## 8. Software libre y licencia
 
-GitHub Token Manager se distribuye bajo los términos de la licencia **GNU General Public License v3.0 (GPL-3.0)**. Es una licencia *copyleft*: cualquier derivado distribuido debe mantener la misma licencia y publicar su código fuente.
+GitHub Token Manager se distribuye bajo **licencia dual**: puedes elegir para cada uso entre **European Union Public Licence v. 1.2 ([`EUPL-1.2`](LICENSE-EUPL-1.2.txt))** o **GNU Affero General Public License v3.0 o posterior ([`AGPL-3.0-or-later`](LICENSE-AGPL-3.0.txt))**.
 
-Consulta el archivo [LICENSE](LICENSE) para conocer los términos completos.
-
+Toda redistribución u obra derivada debe conservar el archivo [`NOTICE`](NOTICE) y los avisos de autoría, y toda contribución al repositorio se certifica bajo [`DCO`](DCO) (`git commit -s`). Consulta [`LICENSING.md`](LICENSING.md) para el detalle completo.
 ---
 
 ## 9. Estado del desarrollo
