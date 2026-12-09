@@ -584,7 +584,9 @@ fn cmd_app(
             if !force {
                 if let Some(cached) = cache.load_valid(installation_id, &repos, &perms) {
                     if save_session {
-                        let _ = store.save(&cached.token);
+                        if let Err(e) = store.save(&cached.token) {
+                            return emit_error("CONFIG_ERROR", &format!("No se pudo guardar la sesión: {}", e), 1);
+                        }
                     }
                     println!(
                         "{}",
@@ -622,9 +624,13 @@ fn cmd_app(
                         repositories: repos.clone(),
                         permissions: perms.clone(),
                     };
-                    let _ = cache.save_entry(&entry);
+                    if let Err(e) = cache.save_entry(&entry) {
+                        return emit_error("CONFIG_ERROR", &format!("No se pudo guardar la caché F2: {}", e), 1);
+                    }
                     if save_session && !tok.is_empty() {
-                        let _ = store.save(&tok);
+                        if let Err(e) = store.save(&tok) {
+                            return emit_error("CONFIG_ERROR", &format!("No se pudo guardar la sesión: {}", e), 1);
+                        }
                     }
                     println!(
                         "{}",

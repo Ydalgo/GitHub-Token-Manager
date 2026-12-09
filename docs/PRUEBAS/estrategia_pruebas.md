@@ -88,7 +88,7 @@ Nota: la instalación editable (`python -m pip install -e .`) falló en este ent
 | 2026-12-04 | Windows, Python 3.12.10 | `$env:PYTHONPATH="src"; $env:NO_PROXY="127.0.0.1,localhost"; python -m unittest discover -s tests -v` | 106 pruebas OK (94 unitarias, 8 integración, 4 conformidad) tras normalizar `--repo owner/name` en `app token` |
 | 2026-12-04 | GitHub Actions (`ubuntu-latest` + `windows-latest`), Python 3.12 | `.github/workflows/ci.yml` (`8ce25dc`, run `47354985117`) | `completed` / `success` (`ubuntu-latest` 15s + `windows-latest` 38s) |
 | 2026-12-04 | Windows, Python 3.12.10 embebido (`runtime/python/`) | `preparar_runtime.py` + `empaquetar.py` + `lanzador.cmd tools status` desde ZIP extraído | Verificado SHA-256 (`4acbed6d...`) y arranque autónomo con `runtime/python/python.exe` |
-| 2026-12-09 | Windows, Python 3.12.10 | `$env:PYTHONPATH="src"; $env:NO_PROXY="127.0.0.1,localhost"; python -m unittest discover -s tests -v` | 107 pruebas OK en 27.609s tras actualización `0.1.1` del plugin/skill multi-agente |
+| 2026-12-09 | Windows, Python 3.12.10 | `$env:PYTHONPATH="src"; $env:NO_PROXY="127.0.0.1,localhost"; python -m unittest discover -s tests -v` | 107 pruebas OK en 28.777s tras cambio en `lanzador.cmd` (Python por defecto) y `src/rust/src/main.rs` |
 
 Interpretación: F0 y F1 (más diagnóstico) están en verde con datos simulados o claves de prueba. `doctor --network` contacta con la API real de GitHub; con la clave de prueba obtiene un 404 esperado porque no corresponde a ninguna app real, pero confirma que la conexión funciona.
 

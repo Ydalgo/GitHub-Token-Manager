@@ -6,6 +6,8 @@ Registro cronológico inverso de los cambios relevantes del proyecto. El resumen
 
 | Área | Cambio | Estado |
 |---|---|---|
+| Lanzador Windows (`lanzador.cmd`) | Python pasa a ser el runtime por defecto en `lanzador.cmd` (`GTM_USE_RUST=1` opt-in para el binario Rust) tras detectar `0xC0000142` (`STATUS_DLL_INIT_FAILED`) en subprocesos `git`/`gh` lanzados desde `gtm-windows-x86_64.exe` | Implementado |
+| Binario Rust (`src/rust/src/main.rs`) | Corregido `app token --save-session` para no silenciar errores de `store.save` ni `cache.save_entry` | Implementado |
 | Integración multi-agente | Añadido punto 8 en `agent_integrator.py` y `recursos/antigravity/plugin/skills/github-token-manager/SKILL.md` aclarando que `gtm` usa `%LOCALAPPDATA%\github-token-manager` (no `AppData\Roaming`) y que comandos de red/sesión deben ejecutarse fuera del sandbox; actualizada versión de `plugin.json` a `0.1.1` y reinstaladas las integraciones detectadas (`antigravity`, `codex`, `opencode`, `deepseek-harness`) | Implementado |
 | Pruebas | Suite completa en Windows con `NO_PROXY=127.0.0.1,localhost`: **107 pruebas en verde** | En verde |
 

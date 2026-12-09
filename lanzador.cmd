@@ -2,10 +2,12 @@
 setlocal
 set "HERE=%~dp0"
 set "RUST_BIN="
-if exist "%HERE%compilaciones\gtm-windows-x86_64.exe" (
-    set "RUST_BIN=%HERE%compilaciones\gtm-windows-x86_64.exe"
-) else if exist "%HERE%src\rust\target\release\gtm.exe" (
-    set "RUST_BIN=%HERE%src\rust\target\release\gtm.exe"
+if /i "%GTM_USE_RUST%"=="1" (
+    if exist "%HERE%compilaciones\gtm-windows-x86_64.exe" (
+        set "RUST_BIN=%HERE%compilaciones\gtm-windows-x86_64.exe"
+    ) else if exist "%HERE%src\rust\target\release\gtm.exe" (
+        set "RUST_BIN=%HERE%src\rust\target\release\gtm.exe"
+    )
 )
 if defined RUST_BIN (
     if "%~1"=="" (
@@ -16,7 +18,10 @@ if defined RUST_BIN (
     exit /b %ERRORLEVEL%
 )
 set "PYTHONPATH=%HERE%src"
-if exist "%HERE%runtime\python\python.exe" (
+where python >nul 2>&1
+if %ERRORLEVEL%==0 (
+    set "PYTHON_BIN=python"
+) else if exist "%HERE%runtime\python\python.exe" (
     set "PYTHON_BIN=%HERE%runtime\python\python.exe"
     set "PATH=%HERE%runtime\python;%PATH%"
 ) else (
