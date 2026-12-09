@@ -2,6 +2,13 @@
 
 Registro cronológico inverso de los cambios relevantes del proyecto. El resumen de cambios se mantiene en el [CHANGELOG.md](../../CHANGELOG.md) de la raíz.
 
+## 2026-12-09 — Actualización de skill/plugin multi-agente para entornos con sandbox (v0.1.1)
+
+| Área | Cambio | Estado |
+|---|---|---|
+| Integración multi-agente | Añadido punto 8 en `agent_integrator.py` y `recursos/antigravity/plugin/skills/github-token-manager/SKILL.md` aclarando que `gtm` usa `%LOCALAPPDATA%\github-token-manager` (no `AppData\Roaming`) y que comandos de red/sesión deben ejecutarse fuera del sandbox; actualizada versión de `plugin.json` a `0.1.1` y reinstaladas las integraciones detectadas (`antigravity`, `codex`, `opencode`, `deepseek-harness`) | Implementado |
+| Pruebas | Suite completa en Windows con `NO_PROXY=127.0.0.1,localhost`: **107 pruebas en verde** | En verde |
+
 ## 2026-12-04 — Propuesta ADR-0007 (respaldo local append-only) e IDEA-002 (nube cifrada)
 
 | Área | Cambio | Estado |

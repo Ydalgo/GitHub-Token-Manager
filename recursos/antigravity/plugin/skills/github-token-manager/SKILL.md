@@ -24,3 +24,6 @@ Cuando necesites ejecutar `git push`, `git pull`, `git fetch`, `git clone` o `gh
    - Si borras o sustituyes código por error, consulta `backup status`, `backup stats` o `backup list`, compara con `backup diff --snapshot <ID> --path <RUTA>` y recupera el fichero de forma autónoma con `backup restore --snapshot <ID> --path <RUTA>` (o `--target <DIR>` / `--push-to <REMOTO>` si es un repo completo).
 7. Revocación reforzada tras terminar tarea:
    - Al concluir una tarea sensible con token F2 (o si el usuario prefiere minimizar ventana), ejecuta `"<GTM_DIR>\lanzador.cmd" app revoke` (o usa `exec --revoke-after -- <comando>`).
+8. Entornos con sandbox (Windows/Linux):
+   - `gtm` guarda configuración y sesión en `%LOCALAPPDATA%\github-token-manager` en Windows (`$XDG_DATA_HOME/github-token-manager` en Linux), nunca en `AppData\Roaming`.
+   - Los comandos con acceso a red o escritura de sesión (`start`, `login`, `app installations`, `app token --save-session`, `app revoke`, `exec -- git push/pull/fetch/clone`, `exec -- gh ...`) deben ejecutarse fuera del sandbox si el entorno restringe red o `%LOCALAPPDATA%`.

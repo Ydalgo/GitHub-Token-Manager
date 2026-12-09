@@ -55,6 +55,9 @@ def _skill_markdown(launcher: str) -> str:
         f"   - Si borras o sustituyes código por error, consulta `{launcher} backup status` / `{launcher} backup list`, inspecciona con `backup diff --snapshot <ID> --path <RUTA>` y recupera el fichero sin pedir ayuda humana con `{launcher} backup restore --snapshot <ID> --path <RUTA>`.\n"
         "7. Revocación reforzada tras terminar tarea:\n"
         f"   - Si el usuario activa modo reforzado o terminas una tarea sensible con token F2, ejecuta `{launcher} app revoke` (o usa `exec --revoke-after -- <comando>`).\n"
+        "8. Entornos con sandbox (Windows/Linux):\n"
+        "   - `gtm` guarda configuración y sesión en `%LOCALAPPDATA%\\github-token-manager` en Windows (`$XDG_DATA_HOME/github-token-manager` en Linux), nunca en `AppData\\Roaming`.\n"
+        "   - Los comandos con acceso a red o escritura de sesión (`start`, `login`, `app installations`, `app token --save-session`, `app revoke`, `exec -- git push/pull/fetch/clone`, `exec -- gh ...`) deben ejecutarse fuera del sandbox si el entorno restringe red o `%LOCALAPPDATA%`.\n"
     )
 
 
@@ -160,8 +163,9 @@ def install_agent_integration(
         skill_dir.mkdir(parents=True, exist_ok=True)
         plugin_meta = {
             "name": "github-token-manager",
-            "version": "0.1.0",
+            "version": "0.1.1",
             "description": "Autentica git y gh en cualquier proyecto usando GitHub Token Manager.",
+            "author": "Ydalgo",
         }
         (install_dir / "plugin.json").write_text(
             json.dumps(plugin_meta, ensure_ascii=False, indent=2) + "\n",
