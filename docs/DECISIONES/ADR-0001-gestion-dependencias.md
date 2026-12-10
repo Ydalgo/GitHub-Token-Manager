@@ -459,6 +459,6 @@ Las recogidas en la sección 5.5. Ninguna está verificada.
 ### Documentos de referencia
 
 - [README del proyecto](../../README.md)
-- [Arquitectura general](../ARQUITECTURA.md)
+- [Arquitectura general](../../UNIVERSALES/arquitectura.md)
 - [Índice de documentación](../README.md)
 - [Plantilla de ficha técnica](../PLANTILLAS/FICHA_TECNICA.md)

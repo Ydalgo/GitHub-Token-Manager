@@ -399,4 +399,4 @@ La CLI construye los adaptadores y los inyecta en los casos de uso. Un futuro se
 - **Decisiones relacionadas (ADR):** [ADR-0001](ADR-0001-gestion-dependencias.md), [ADR-0002](ADR-0002-lenguaje-runtime-portabilidad.md).
 - **Módulos relacionados:** `src/github_token_manager/` (solo declaración del paquete).
 - **Tests relacionados:** [Estrategia de pruebas](../PRUEBAS/estrategia_pruebas.md).
-- **Arquitectura general:** [ARQUITECTURA.md](../ARQUITECTURA.md).
+- **Arquitectura general:** [UNIVERSALES/arquitectura.md](../../UNIVERSALES/arquitectura.md).

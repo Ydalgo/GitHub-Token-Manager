@@ -47,7 +47,7 @@ def _measure_cli(project_root: Path, *args: str) -> tuple[float, str]:
 def run_benchmark(project_root: Path) -> dict:
     """Ejecuta la comparativa real sobre archivos y comandos del repositorio."""
     readme = (project_root / "README.md").read_text(encoding="utf-8")
-    arch = (project_root / "docs" / "ARQUITECTURA.md").read_text(encoding="utf-8")
+    arch = (project_root / "UNIVERSALES" / "arquitectura.md").read_text(encoding="utf-8")
     oauth_code = (project_root / "src" / "github_token_manager" / "infrastructure" / "oauth.py").read_text(encoding="utf-8")
     github_api_code = (project_root / "src" / "github_token_manager" / "infrastructure" / "github_api.py").read_text(encoding="utf-8")
 
@@ -56,7 +56,7 @@ def run_benchmark(project_root: Path) -> dict:
     baseline_context = (
         (project_root / "README.md").read_text(encoding="utf-8")
         + "\n"
-        + (project_root / "docs" / "ARQUITECTURA.md").read_text(encoding="utf-8")
+        + (project_root / "UNIVERSALES" / "arquitectura.md").read_text(encoding="utf-8")
     )
     ms_base1 = (time.perf_counter() - t0_base1) * 1000.0
     t0_gtm1 = time.perf_counter()

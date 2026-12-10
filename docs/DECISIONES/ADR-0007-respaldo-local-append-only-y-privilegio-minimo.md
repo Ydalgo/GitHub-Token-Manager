@@ -114,7 +114,7 @@ Flujo de recuperación (prioritario para IA):
 
 | Riesgo | Impacto | Mitigación |
 |---|---|---|
-| Espacio en disco insuficiente | Alto en repositorios grandes | Desactivación selectiva por copia (`short`/`long`) con aviso obligatorio al usuario y a la IA; futura extensión a nube cifrada (ver [IDEA-002](../IDEAS/PENDIENTES/IDEA-002-respaldo-remoto-nube-cifrado.md)) |
+| Espacio en disco insuficiente | Alto en repositorios grandes | Desactivación selectiva por copia (`short`/`long`) con aviso obligatorio al usuario y a la IA; futura extensión a nube cifrada (ver [IDEA-002](../IDEAS/IMPLEMENTADAS/IDEA-002-respaldo-remoto-nube-cifrado.md)) |
 | Uso habitual de OAuth completo por comodidad | Compromiso potencial de toda la cuenta | Avisos prominentes en repositorio, CLI y menú; asistente guiado fácil para configurar GitHub App por proyecto |
 | Fallo de red previo a comando destructivo | Bloqueo temporal del comando | Aborto seguro por defecto; omisión solo bajo confirmación explícita consciente |
 | Complejidad inicial para usuarios no técnicos | Abandono o mala configuración | Flujo de primera configuración asistido paso a paso en `gtm start` y menú |
