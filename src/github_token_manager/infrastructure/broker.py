@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Ydalgo
+# SPDX-License-Identifier: AGPL-3.0-or-later OR EUPL-1.2
 """Servicio local aislado gtm-broker para custodia Nivel 3 del .pem (ADR-0009)."""
 
 from __future__ import annotations

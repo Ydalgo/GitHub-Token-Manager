@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Ydalgo
+# SPDX-License-Identifier: AGPL-3.0-or-later OR EUPL-1.2
 """Prueba de la regla de dependencia entre capas (ADR-0003, sección 4.1).
 
 Verifica que ninguna capa importa módulos de capas superiores. En

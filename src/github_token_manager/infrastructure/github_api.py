@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Ydalgo
+# SPDX-License-Identifier: AGPL-3.0-or-later OR EUPL-1.2
 """Cliente de la API oficial de GitHub.
 
 Implementa el puerto `GitHubApiClient` con `urllib`. Los errores se

@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Ydalgo
+# SPDX-License-Identifier: AGPL-3.0-or-later OR EUPL-1.2
 """Interfaz de línea de comandos (ADR-0003, sección 4.5).
 
 Comandos iniciales:

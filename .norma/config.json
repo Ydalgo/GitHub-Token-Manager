@@ -1,0 +1,14 @@
+{
+  "proyecto": "GitHub Token Manager",
+  "autor": "Ydalgo",
+  "licencia": {
+    "anio": "2026",
+    "autor": "Ydalgo",
+    "preset": "dual-eupl-agpl",
+    "repositorio_url": "https://github.com/Ydalgo/GitHub-Token-Manager"
+  },
+  "estructura": {
+    "nivel": "basica",
+    "aplicada": "2026-12-10"
+  }
+}

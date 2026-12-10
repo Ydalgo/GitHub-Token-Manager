@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Ydalgo
+# SPDX-License-Identifier: AGPL-3.0-or-later OR EUPL-1.2
 """Firmador de JWT de la aplicación GitHub.
 
 Decisión aprobada en el ADR-0004: PyJWT con `cryptography` detrás del

@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Ydalgo
+# SPDX-License-Identifier: AGPL-3.0-or-later OR EUPL-1.2
 """Configuración ordinaria y carga de la clave privada.
 
 La configuración se guarda en JSON y no contiene secretos (ADR-0003,

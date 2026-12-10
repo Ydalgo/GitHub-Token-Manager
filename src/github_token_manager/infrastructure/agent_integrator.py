@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Ydalgo
+# SPDX-License-Identifier: AGPL-3.0-or-later OR EUPL-1.2
 """Instalador y detector de integraciones para agentes de IA.
 
 Detecta el sistema operativo actual y las rutas de configuración locales de

@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Ydalgo
+# SPDX-License-Identifier: AGPL-3.0-or-later OR EUPL-1.2
 """Cifrado autenticado en origen (AES-256-GCM) y custodia de clave por perfil (ADR-0008)."""
 
 from __future__ import annotations

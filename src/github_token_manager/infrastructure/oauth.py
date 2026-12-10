@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Ydalgo
+# SPDX-License-Identifier: AGPL-3.0-or-later OR EUPL-1.2
 """Cliente OAuth device flow de GitHub (ADR-0005).
 
 Implementa los dos pasos del device flow de GitHub usando `urllib`:

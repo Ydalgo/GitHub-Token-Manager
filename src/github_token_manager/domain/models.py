@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Ydalgo
+# SPDX-License-Identifier: AGPL-3.0-or-later OR EUPL-1.2
 """Modelos de dominio de GitHub Token Manager.
 
 Esta capa no importa nada del proyecto y no realiza operaciones de

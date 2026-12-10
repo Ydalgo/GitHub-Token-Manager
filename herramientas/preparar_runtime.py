@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Ydalgo
+# SPDX-License-Identifier: AGPL-3.0-or-later OR EUPL-1.2
 """Prepara el runtime portable de Python en `runtime/python/` verificado por SHA-256 (ADR-0002).
 
 Uso:
