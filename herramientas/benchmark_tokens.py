@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Ydalgo
+# SPDX-License-Identifier: AGPL-3.0-or-later OR EUPL-1.2
 """Benchmark reproducible del ahorro de contexto/tokens con GitHub Token Manager.
 
 Mide de forma determinista y verificable el tamaño en bytes, caracteres y

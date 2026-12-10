@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Ydalgo
+# SPDX-License-Identifier: AGPL-3.0-or-later OR EUPL-1.2
 """Puertos de la capa de aplicación (ADR-0003, sección 4.3).
 
 Cada puerto es una interfaz abstracta. La infraestructura los

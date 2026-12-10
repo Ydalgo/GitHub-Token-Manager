@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Ydalgo
+# SPDX-License-Identifier: AGPL-3.0-or-later OR EUPL-1.2
 """Custodia cifrada del archivo .pem, exportación segura y captura en Descargas (ADR-0009)."""
 
 from __future__ import annotations

@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Ydalgo
+# SPDX-License-Identifier: AGPL-3.0-or-later OR EUPL-1.2
 """Pruebas de conformidad de caja negra sobre el contrato JSON `gtm/v1` (ADR-0002).
 
 Ejecuta el programa como subproceso externo para validar que la interfaz CLI,

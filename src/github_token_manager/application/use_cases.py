@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Ydalgo
+# SPDX-License-Identifier: AGPL-3.0-or-later OR EUPL-1.2
 """Casos de uso de la capa de aplicación.
 
 Coordinan los puertos para cumplir una operación concreta. No conocen

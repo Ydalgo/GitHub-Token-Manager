@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Ydalgo
+# SPDX-License-Identifier: AGPL-3.0-or-later OR EUPL-1.2
 """Reglas puras de dominio para respaldo append-only y mínimo privilegio (ADR-0007).
 
 No realiza operaciones de entrada/salida ni importa otras capas del proyecto.

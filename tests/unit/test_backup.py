@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Ydalgo
+# SPDX-License-Identifier: AGPL-3.0-or-later OR EUPL-1.2
 """Pruebas unitarias y funcionales locales del sistema de respaldo append-only (ADR-0007)."""
 
 from __future__ import annotations

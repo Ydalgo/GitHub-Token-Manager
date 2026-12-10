@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Ydalgo
+# SPDX-License-Identifier: AGPL-3.0-or-later OR EUPL-1.2
 """Almacenamiento local append-only de copias Git y recuperación (ADR-0007)."""
 
 from __future__ import annotations

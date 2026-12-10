@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Ydalgo
+# SPDX-License-Identifier: AGPL-3.0-or-later OR EUPL-1.2
 """Menú interactivo en español para operar GitHub Token Manager sin usar comandos."""
 
 from __future__ import annotations
