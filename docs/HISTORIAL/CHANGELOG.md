@@ -8,7 +8,7 @@ Registro cronológico inverso de los cambios relevantes del proyecto. El resumen
 |---|---|---|
 | Decisiones | Implementado [ADR-0007](../DECISIONES/ADR-0007-respaldo-local-append-only-y-privilegio-minimo.md) (`domain/backup_policy.py`, `infrastructure/backup_store.py`, `BackupUseCase`, barrera en `exec`, `gtm backup *`, opción 13 en menú, avisos OAuth completo y pruebas en `tests/unit/test_backup.py`) | Implementado |
 | Mejoras 1–6 | Integración `gtm backup` en `agent_integrator.py` y `SKILL.md`; asistente `gtm setup` + App Manifest (`app_manifest.py`, opción 14 en menú); confirmación `--confirm-destructive` para `gh * delete`; cuota `max_size_mb` y `free_disk_bytes`; hooks `install-hooks`/`uninstall-hooks`; y [ADR-0008](../DECISIONES/ADR-0008-respaldo-remoto-nube-cifrado.md) + puerto `CloudBackupProvider` | Implementado / Propuesto (ADR-0008) |
-| Ideas futuras | Registrada [IDEA-002](../IDEAS/PENDIENTES/IDEA-002-respaldo-remoto-nube-cifrado.md) para replicación cifrada en nube (Google Drive, AWS S3, OneDrive) | Registrado |
+| Ideas futuras | Registrada [IDEA-002](../IDEAS/IMPLEMENTADAS/IDEA-002-respaldo-remoto-nube-cifrado.md) para replicación cifrada en nube (Google Drive, AWS S3, OneDrive) | Registrado |
 
 ## 2026-12-04 — Empaquetado portable, auditoría ampliada y ADR-0008 (nube cifrada E2EE)
 
@@ -36,7 +36,7 @@ Registro cronológico inverso de los cambios relevantes del proyecto. El resumen
 | Área | Cambio | Estado |
 |---|---|---|
 | Pruebas reales F2 | Verificados `doctor --network`, `app installations`, `app token` acotado a `GitHub-Token-Manager`, rechazo `403` sobre `Ydalgo/Norma` y `app revoke` en `docs/PRUEBAS/estrategia_pruebas.md` | Verificado |
-| Ideas futuras | Registrada [IDEA-001](../IDEAS/PENDIENTES/IDEA-001-asistente-configuracion-github-app.md) para asistente guiado/Manifest de configuración de GitHub App | Registrado |
+| Ideas futuras | Registrada [IDEA-001](../IDEAS/IMPLEMENTADAS/IDEA-001-asistente-configuracion-github-app.md) para asistente guiado/Manifest de configuración de GitHub App | Registrado |
 
 ## 2026-12-04 — Licencia dual (EUPL-1.2 | AGPL-3.0), NOTICE y DCO
 

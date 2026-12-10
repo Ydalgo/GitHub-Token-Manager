@@ -10,6 +10,26 @@ Mientras el proyecto no tenga una primera versión funcional, los cambios corres
 
 ---
 
+## [Sin versión] — 2026-12-10
+
+### Añadido
+
+- Migración documental a las zonas del estándar NORMA: documentos obligatorios en la raíz (`CHECKLIST.md`, `GLOSARIO.md`, `INDICE.md`, `AREAS.md`, `SIVP.md`), normas en `UNIVERSALES/` (arquitectura movida desde `docs/ARQUITECTURA.md`, código, seguridad, criptografía postcuántica, licencias, repositorio, pruebas), `PROCEDIMIENTOS/verificar-cambios.md`, `VERIFICACION/baterias.md`, `docs/ROADMAP.md` y `docs/PLANTILLAS/FICHA_ROADMAP.md`.
+- Workflow `.github/workflows/verificar.yml`: auditoría documental de NORMA bloqueante, verificación DCO en pull requests y escaneo de secretos bloqueante (excluidos los fixtures falsos de `tests/`); la auditoría de seguridad de NORMA queda en modo asesor por falsos positivos sobre identificadores `token`/`secret`, omnipresentes en este gestor.
+- Declaración y plan de migración postcuántica en `UNIVERSALES/criptografia.md`.
+
+### Corregido
+
+- Enlaces a IDEA-001 e IDEA-002 actualizados a `docs/IDEAS/IMPLEMENTADAS/` (las fichas se movieron al implementarse las ideas).
+- Referencias a la arquitectura actualizadas a `UNIVERSALES/arquitectura.md` (ADR-0001, ADR-0002, ADR-0003, índice de documentación y árboles de `README.md`/`AGENTS.md`).
+- `AGENTS.md`: licencia corregida a la dual declarada en `LICENSING.md`.
+- `herramientas/benchmark_tokens.py`: ruta de la arquitectura actualizada a `UNIVERSALES/arquitectura.md`.
+
+### Verificación
+
+- `norma auditar documentacion`: 21/21 documentos obligatorios, sin fallos ni enlaces rotos.
+- Suite propia sin cambios de código (solo documentación y workflow): 106 pruebas en verde.
+
 ## [0.1.0] — 2026-12-04
 
 ### Añadido

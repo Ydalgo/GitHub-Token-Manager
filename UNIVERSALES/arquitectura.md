@@ -9,6 +9,8 @@
 
 ---
 
+> **Ubicación actual (2026-12-10):** `UNIVERSALES/arquitectura.md` (antes `docs/ARQUITECTURA.md`), conforme a la adopción del estándar NORMA.
+
 ## 1. Propósito
 
 Este documento describe la arquitectura general propuesta para GitHub Token Manager.
@@ -125,18 +127,18 @@ El esqueleto F0 está implementado: detección de plataforma y comando `platform
 | Casos de uso | Aplicación | Coordinar configuración, emisión, renovación y revocación de credenciales | Propuesto |
 | Modelo de dominio | Dominio | Representar GitHub App, instalación, repositorios, permisos y token de instalación | Propuesto |
 | Cliente de la API de GitHub | Infraestructura | Comunicarse con la API oficial de GitHub mediante HTTPS | Implementado (urllib; sin paginación completa) |
-| Firmador de JWT | Infraestructura | Construir y firmar el JWT de la GitHub App sin exponer la clave privada | Implementado (PyJWT; [ADR-0004](DECISIONES/ADR-0004-criptografia-firma-jwt.md)) |
+| Firmador de JWT | Infraestructura | Construir y firmar el JWT de la GitHub App sin exponer la clave privada | Implementado (PyJWT; [ADR-0004](../docs/DECISIONES/ADR-0004-criptografia-firma-jwt.md)) |
 | Almacén seguro | Infraestructura | Custodiar y recuperar credenciales fuera del código y de la configuración versionada | Propuesto; mecanismo pendiente |
 | Adaptadores de plataforma | Infraestructura | Resolver diferencias de rutas, permisos y procesos entre Windows y Ubuntu | Implementado (detección de sistema) |
-| Gestor de runtime y capacidades | Infraestructura | Verificar el runtime privado y descargar, verificar e instalar capacidades | Requisito aprobado en [ADR-0002](DECISIONES/ADR-0002-lenguaje-runtime-portabilidad.md); diseño pendiente |
-| Instalador de GitHub CLI | Integración opcional | Detectar, descargar e instalar `gh` con verificación de integridad | Requisito aprobado en [ADR-0002](DECISIONES/ADR-0002-lenguaje-runtime-portabilidad.md); diseño pendiente |
+| Gestor de runtime y capacidades | Infraestructura | Verificar el runtime privado y descargar, verificar e instalar capacidades | Requisito aprobado en [ADR-0002](../docs/DECISIONES/ADR-0002-lenguaje-runtime-portabilidad.md); diseño pendiente |
+| Instalador de GitHub CLI | Integración opcional | Detectar, descargar e instalar `gh` con verificación de integridad | Requisito aprobado en [ADR-0002](../docs/DECISIONES/ADR-0002-lenguaje-runtime-portabilidad.md); diseño pendiente |
 | Integración con GitHub CLI | Integración opcional | Detectar y utilizar `gh` cuando aporte valor | Propuesto |
 
 La separación busca que la lógica de autenticación no dependa de la interfaz y que las particularidades de cada sistema operativo queden aisladas en los adaptadores.
 
 ### 5.1. Mapa de módulos propuesto
 
-La estructura interna del paquete se detalla en el [ADR-0003](DECISIONES/ADR-0003-arquitectura-modular.md). En resumen:
+La estructura interna del paquete se detalla en el [ADR-0003](../docs/DECISIONES/ADR-0003-arquitectura-modular.md). En resumen:
 
 | Paquete | Responsabilidad | Depende de |
 |---|---|---|
@@ -152,7 +154,7 @@ Las dependencias solo apuntan hacia dentro: el dominio no importa nada del proye
 
 ### 5.3. Contratos externos
 
-La interfaz inicial es una CLI con salida JSON versionada (`gtm/v1`) y códigos de salida estables del 0 al 8. El servicio local para renovación centralizada queda pospuesto y, si se construye, reutilizará la misma capa de aplicación. Los detalles están en el [ADR-0003](DECISIONES/ADR-0003-arquitectura-modular.md), sección 4.5.
+La interfaz inicial es una CLI con salida JSON versionada (`gtm/v1`) y códigos de salida estables del 0 al 8. El servicio local para renovación centralizada queda pospuesto y, si se construye, reutilizará la misma capa de aplicación. Los detalles están en el [ADR-0003](../docs/DECISIONES/ADR-0003-arquitectura-modular.md), sección 4.5.
 
 ---
 
@@ -207,8 +209,8 @@ La decisión de lenguaje y runtime está aprobada en el ADR-0002. El empaquetado
 
 | Cuestión | Estado | Referencia |
 |---|---|---|
-| Lenguaje y runtime | Decididos: Python con CPython embebido | [ADR-0002](DECISIONES/ADR-0002-lenguaje-runtime-portabilidad.md) |
-| Estilo arquitectónico | Monolito modular con puertos y adaptadores | [ADR-0003](DECISIONES/ADR-0003-arquitectura-modular.md), aprobado |
+| Lenguaje y runtime | Decididos: Python con CPython embebido | [ADR-0002](../docs/DECISIONES/ADR-0002-lenguaje-runtime-portabilidad.md) |
+| Estilo arquitectónico | Monolito modular con puertos y adaptadores | [ADR-0003](../docs/DECISIONES/ADR-0003-arquitectura-modular.md), aprobado |
 | Interfaz inicial | CLI; servicio local pospuesto | ADR-0003, sección 3.2 |
 | Contratos externos | JSON versionado y códigos de salida estables | ADR-0003, sección 4.5 |
 | Empaquetado del runtime en Ubuntu | Pendiente | ADR-0002, sección 6.3 |
@@ -219,8 +221,8 @@ La decisión de lenguaje y runtime está aprobada en el ADR-0002. El empaquetado
 | Compatibilidad con Git local (comprobación, descarga/instalación/configuración opcional) | Implementada (`gtm git`, opción 12 del menú) | `README.md`, sección 9 |
 | Política de registros y diagnóstico | Pendiente | Sección 7 de este documento |
 | Interfaz de usuario | Pendiente | Sección 5 de este documento |
-| Suite de pruebas | 28 pruebas en verde (unitarias e integración) | [Estrategia de pruebas](PRUEBAS/estrategia_pruebas.md) |
-| Aprobación de esta arquitectura | Aprobada mediante ADR-0003 | [ADR-0003](DECISIONES/ADR-0003-arquitectura-modular.md) |
+| Suite de pruebas | 28 pruebas en verde (unitarias e integración) | [Estrategia de pruebas](../docs/PRUEBAS/estrategia_pruebas.md) |
+| Aprobación de esta arquitectura | Aprobada mediante ADR-0003 | [ADR-0003](../docs/DECISIONES/ADR-0003-arquitectura-modular.md) |
 
 Ninguna de las cuestiones abiertas puede presentarse como resuelta.
 
@@ -229,10 +231,10 @@ Ninguna de las cuestiones abiertas puede presentarse como resuelta.
 ## 10. Referencias
 
 - [README del proyecto](../README.md)
-- [Índice de documentación](README.md)
-- [ADR-0001 — Gestión de dependencias y aislamiento del entorno](DECISIONES/ADR-0001-gestion-dependencias.md)
-- [ADR-0002 — Lenguaje, runtime embebido y portabilidad](DECISIONES/ADR-0002-lenguaje-runtime-portabilidad.md)
-- [ADR-0003 — Arquitectura modular, contratos y límites](DECISIONES/ADR-0003-arquitectura-modular.md)
-- [ADR-0004 — Criptografía y firma de JWT](DECISIONES/ADR-0004-criptografia-firma-jwt.md)
-- [Plantilla de ficha técnica](PLANTILLAS/FICHA_TECNICA.md)
-- [Estrategia de pruebas](PRUEBAS/estrategia_pruebas.md)
+- [Índice de documentación](../docs/README.md)
+- [ADR-0001 — Gestión de dependencias y aislamiento del entorno](../docs/DECISIONES/ADR-0001-gestion-dependencias.md)
+- [ADR-0002 — Lenguaje, runtime embebido y portabilidad](../docs/DECISIONES/ADR-0002-lenguaje-runtime-portabilidad.md)
+- [ADR-0003 — Arquitectura modular, contratos y límites](../docs/DECISIONES/ADR-0003-arquitectura-modular.md)
+- [ADR-0004 — Criptografía y firma de JWT](../docs/DECISIONES/ADR-0004-criptografia-firma-jwt.md)
+- [Plantilla de ficha técnica](../docs/PLANTILLAS/FICHA_TECNICA.md)
+- [Estrategia de pruebas](../docs/PRUEBAS/estrategia_pruebas.md)

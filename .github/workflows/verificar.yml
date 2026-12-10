@@ -1,0 +1,61 @@
+name: Verificar
+
+# Workflow NORMA adaptado a GitHub Token Manager (plantilla de
+# `norma estructura`): auditoria documental bloqueante, verificacion DCO en
+# PRs y escaneo de secretos bloqueante.
+# La auditoria de seguridad de NORMA queda en modo asesor (continue-on-error)
+# porque su detector marca como "secreto" los identificadores
+# token/secret/password (p. ej. anotaciones `token: str`), omnipresentes en
+# un gestor de tokens; el refinado del auditor corresponde a NORMA. Los
+# hallazgos reales se atienden igualmente (ver SIVP.md y VERIFICACION/baterias.md).
+# El escaneo de secretos excluye tests/: contiene fixtures falsos de prueba
+# (cabeceras PEM y cadenas de ejemplo no validas) revisados a proposito.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  verificar:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+
+      - name: Configurar Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+
+      - name: Instalar norma
+        run: python -m pip install "git+https://github.com/Ydalgo/Norma.git#subdirectory=NORMA"
+
+      - name: Auditar documentacion
+        run: norma --modo vibecoding auditar documentacion --repo .
+
+      - name: Auditar seguridad (asesora)
+        continue-on-error: true
+        run: norma --modo vibecoding auditar seguridad --repo .
+
+      - name: Escaneo basico de secretos
+        run: |
+          patron='(ghp_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|AKIA[0-9A-Z]{16}|-----BEGIN (RSA |OPENSSH )?PRIVATE KEY-----)'
+          if grep -rInE "$patron" --exclude-dir=.git --exclude-dir=__pycache__ --exclude-dir=tests .; then
+            echo "Posible secreto detectado en el repositorio"
+            exit 1
+          fi
+          echo "Sin secretos detectados"
+
+      - name: Verificar DCO
+        if: github.event_name == 'pull_request'
+        run: |
+          python scripts/verificar_dco.py \
+            --base "${{ github.event.pull_request.base.sha }}" \
+            --head "${{ github.event.pull_request.head.sha }}"

@@ -154,6 +154,11 @@ github-token-manager/
 ├── CHANGELOG.md
 ├── CONTRIBUTING.md
 ├── AGENTS.md
+├── CHECKLIST.md
+├── GLOSARIO.md
+├── INDICE.md
+├── AREAS.md
+├── SIVP.md
 ├── pyproject.toml
 ├── lanzador.cmd
 ├── .gitignore
@@ -170,9 +175,13 @@ github-token-manager/
 ├── recursos/
 │   ├── plantillas/
 │   └── ejemplos/
+├── UNIVERSALES/
+├── TECNOLOGIAS/
+├── PROCEDIMIENTOS/
+├── VERIFICACION/
 ├── docs/
 │   ├── README.md
-│   ├── ARQUITECTURA.md
+│   ├── ROADMAP.md
 │   ├── PLANTILLAS/
 │   ├── DECISIONES/
 │   ├── MODULOS/
@@ -186,7 +195,8 @@ github-token-manager/
 ├── compilaciones/
 └── .github/
     ├── workflows/
-    │   └── ci.yml
+    │   ├── ci.yml
+    │   └── verificar.yml
     ├── ISSUE_TEMPLATE/
     └── PULL_REQUEST_TEMPLATE.md
 ```

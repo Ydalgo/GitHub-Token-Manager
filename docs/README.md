@@ -40,7 +40,9 @@ Además, este directorio contiene documentos generales:
 | Archivo | Contenido |
 |---|---|
 | `README.md` | Índice general de documentación. |
-| `ARQUITECTURA.md` | Descripción de la arquitectura general del proyecto. |
+| `ROADMAP.md` | Plan de evolución por fases del proyecto. |
+
+La arquitectura general del proyecto reside en [`UNIVERSALES/arquitectura.md`](../UNIVERSALES/arquitectura.md) (antes `ARQUITECTURA.md` en este directorio), conforme a las zonas del estándar NORMA adoptado.
 
 ## 3. Plantillas documentales
 
