@@ -10,6 +10,12 @@ Mientras el proyecto no tenga una primera versión funcional, los cambios corres
 
 ---
 
+## [Sin versión] — 2026-12-11
+
+### Documentación
+
+- Créditos actualizados en `README.md` (§11): incorporados **Muse Ember 1.1** (adopción NORMA, PR #1 y PR #2) y **NVIDIA Nemotron 3.5 Lightning 30B-A3B-NVFP4** como colaboradores técnicos; ChatGPT ya figuraba.
+
 ## [Sin versión] — 2026-12-10
 
 ### Añadido
