@@ -213,6 +213,8 @@ Este proyecto nace de las ideas y dirección de su autor (**Ydalgo**), construid
 - **DeepSeek:** Por ayudar en primera instancia a materializar el proyecto y sentar sus bases iniciales.
 - **GLM (Z.ai) en DeepSeek Harness (DSH):** Por continuar la materialización técnica del proyecto y avanzar las primeras fases funcionales.
 - **Gemini (Antigravity):** Por recoger el proyecto en ese punto, depurar el flujo completo y llevarlo a producción funcional con almacenamiento seguro (DPAPI / `0600`), integración con Git (`exec` / `git-credential`), ciclo completo de tokens F2, perfiles multi-proyecto, aprovisionamiento SHA-256, menú interactivo, CI multiplataforma y suite de conformidad.
+- **Muse Ember 1.1:** Por la adopción del estándar NORMA en el proyecto (PR #1), la migración documental a las zonas con activación de `verificar.yml` (PR #2) y el trabajo de auditoría y consolidación de seguridad NORMA-SEC-001.
+- **NVIDIA Nemotron 3.5 Lightning 30B-A3B-NVFP4:** Como colaborador técnico en el flujo vibecoding del proyecto.
 
 Las decisiones de diseño, revisión, publicación y mantenimiento corresponden a los responsables del proyecto.
 
