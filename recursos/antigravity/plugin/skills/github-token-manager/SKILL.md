@@ -28,4 +28,4 @@ Cuando necesites ejecutar `git push`, `git pull`, `git fetch`, `git clone` o `gh
 7. Revocación reforzada tras terminar tarea:
    - Al concluir una tarea sensible con token F2 guardado en sesión, ejecuta `gtm app revoke` (o usa `exec --revoke-after -- <comando>`).
 8. Nota para entornos sandbox en Windows:
-   - Si `git add` o `git commit` fallan dentro del sandbox con `Permission denied` al crear `.git/index.lock`, ejecuta la preparación local (`git add`/`git commit`) fuera del sandbox antes de lanzar `exec -- git push`.
+   - En Windows, `git add` / `git commit` pueden fallar dentro del sandbox con `Permission denied` al crear `.git/index.lock`, y `gtm exec` / `lanzador.cmd` requieren acceso de red a GitHub y acceso a su carpeta/credenciales fuera del workspace; ejecútalos fuera del sandbox cuando aplique para evitar reintentos.

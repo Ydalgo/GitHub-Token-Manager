@@ -27,17 +27,44 @@ SUPPORTED_AGENTS = (
 )
 
 
-def _launcher_command(project_root: Path) -> str:
+def _is_gtm_in_path(project_root: Path) -> bool:
+    """Comprueba si `gtm` está realmente en el PATH (ignorando el CWD actual)."""
+    path_env = os.environ.get("PATH", "")
+    resolved_cwd = Path.cwd().resolve()
+    for raw_dir in path_env.split(os.pathsep):
+        if not raw_dir or raw_dir in (".", ".\\"):
+            continue
+        try:
+            dir_path = Path(raw_dir).resolve()
+        except OSError:
+            continue
+        if dir_path == resolved_cwd and dir_path != project_root.resolve():
+            continue
+        for name in ("gtm.cmd", "gtm.exe", "gtm.bat", "gtm") if os.name == "nt" else ("gtm",):
+            try:
+                if (dir_path / name).is_file():
+                    return True
+            except OSError:
+                continue
+    return False
+
+
+def _fallback_launcher_command(project_root: Path) -> str:
     if os.name == "nt":
-        if shutil.which("gtm"):
-            return "gtm"
         return f'& "{project_root / "lanzador.cmd"}"'
-    if shutil.which("gtm"):
-        return "gtm"
     return f'"{project_root / "herramientas" / "ubuntu" / "lanzador.sh"}"'
 
 
-def _skill_markdown(launcher: str) -> str:
+def _launcher_command(project_root: Path) -> str:
+    if _is_gtm_in_path(project_root):
+        return "gtm"
+    return _fallback_launcher_command(project_root)
+
+
+def _skill_markdown(launcher: str, fallback_launcher: str | None = None) -> str:
+    fallback_note = ""
+    if fallback_launcher and fallback_launcher != launcher:
+        fallback_note = f"   - Si `gtm` no está disponible en el `PATH` de la sesión actual, usa directamente: `{fallback_launcher} exec -- <comando>`.\n"
     return (
         "---\n"
         "name: github-token-manager\n"
@@ -48,6 +75,7 @@ def _skill_markdown(launcher: str) -> str:
         "Cuando necesites ejecutar `git push`, `git pull`, `git fetch`, `git clone` o `gh` contra GitHub:\n\n"
         "1. **No** pidas tokens al usuario, ni leas archivos de sesión o `.git/config`, ni explores este repositorio.\n"
         f"2. Ejecuta directamente desde la carpeta del proyecto actual:\n   `{launcher} exec -- <comando>`\n"
+        f"{fallback_note}"
         "   - En Windows PowerShell (`pwsh`), si usas ruta absoluta con espacios sin `gtm` en el `PATH`, antepón `& ` (`& \"<GTM_DIR>\\lanzador.cmd\" exec -- <comando>`).\n"
         "   - Si hay GitHub App configurada y no hay sesión activa, `exec` deduce automáticamente el repo desde `origin`, la instalación coincidente y el permiso mínimo (`contents=read` para pull/fetch/clone, `contents=write` para push, `contents=write,pull_requests=write` para `gh pr create`), usa un token efímero en memoria y lo revoca al terminar.\n"
         "3. Si devuelve `CONFIG_ERROR` (sin GitHub App ni sesión) o `403` (faltan permisos):\n"
@@ -64,7 +92,7 @@ def _skill_markdown(launcher: str) -> str:
         "7. Revocación reforzada tras terminar tarea:\n"
         f"   - Si el usuario activa modo reforzado o terminas una tarea sensible con token F2 guardado en sesión, ejecuta `{launcher} app revoke` (o usa `exec --revoke-after -- <comando>`).\n"
         "8. Nota para entornos sandbox en Windows:\n"
-        "   - Si `git add` o `git commit` fallan dentro del sandbox con `Permission denied` al crear `.git/index.lock`, ejecuta la preparación local (`git add`/`git commit`) fuera del sandbox antes de lanzar `exec -- git push`.\n"
+        "   - En Windows, `git add` / `git commit` pueden fallar dentro del sandbox con `Permission denied` al crear `.git/index.lock`, y `gtm exec` / `lanzador.cmd` requieren acceso de red a GitHub y acceso a su carpeta/credenciales fuera del workspace; ejecútalos fuera del sandbox cuando aplique para evitar reintentos.\n"
     )
 
 
@@ -163,7 +191,8 @@ def install_agent_integration(
     spec = _agent_spec(agent, root_home)
     install_dir = Path(custom_dir).expanduser().resolve() if custom_dir else spec["install_dir"]
     launcher = _launcher_command(project_root)
-    skill_text = _skill_markdown(launcher)
+    fallback = _fallback_launcher_command(project_root)
+    skill_text = _skill_markdown(launcher, fallback_launcher=fallback)
 
     if spec["format"] == "antigravity-plugin":
         skill_dir = install_dir / "skills" / "github-token-manager"
