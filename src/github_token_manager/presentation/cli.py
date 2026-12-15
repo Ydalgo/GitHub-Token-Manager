@@ -14,6 +14,7 @@ import os
 import sys
 from pathlib import Path
 
+from github_token_manager import __version__
 from github_token_manager.application.use_cases import PlatformInfoUseCase
 from github_token_manager.domain.github_command import resolve_permission_preset
 from github_token_manager.errors import (
@@ -52,6 +53,7 @@ def _emit_error(exc: AppError) -> int:
 def build_parser() -> argparse.ArgumentParser:
     """Construye el analizador de argumentos de la CLI."""
     parser = argparse.ArgumentParser(prog=PROG, description="GitHub Token Manager")
+    parser.add_argument("-V", "--version", action="version", version=f"%(prog)s {__version__}")
     parser.add_argument("--profile", help="Perfil de configuracion y sesion (o GTM_PROFILE)")
     parser.add_argument("--data-dir", help="Directorio personalizado de datos/respaldos/sesiones (o GTM_DATA_DIR)")
     parser.add_argument("--config-dir", help="Directorio personalizado de configuracion (o GTM_CONFIG_DIR)")
@@ -59,6 +61,16 @@ def build_parser() -> argparse.ArgumentParser:
 
     p_platform = sub.add_parser("platform", help="Diagnostico del sistema")
     p_platform.set_defaults(func=_run_platform)
+
+    p_ver = sub.add_parser("version", help="Muestra la version en ejecucion y el estado de las extensiones")
+    p_ver.set_defaults(func=_run_version)
+
+    p_upd = sub.add_parser("update", help="Autoactualiza gtm, el PATH y las extensiones instaladas")
+    p_upd.add_argument("--check", action="store_true", help="Solo comprueba si hay actualizaciones o extensiones desfasadas")
+    p_upd.add_argument("--no-pull", action="store_true", help="Omite git pull y solo sincroniza PATH y extensiones")
+    p_upd.add_argument("--no-path", action="store_true", help="Omite el registro en PATH de usuario")
+    p_upd.add_argument("--no-integrations", action="store_true", help="Omite la actualizacion de extensiones de agentes")
+    p_upd.set_defaults(func=_run_update)
 
     p_app = sub.add_parser("app", help="Operaciones de la GitHub App")
     app_sub = p_app.add_subparsers(dest="app_command", required=True)
@@ -540,6 +552,22 @@ def _run_platform(args: argparse.Namespace, deps: dict) -> int:
     del args
     use_case = deps["platform_use_case"]
     return _emit_json(use_case.execute())
+
+
+def _run_version(args: argparse.Namespace, deps: dict) -> int:
+    del args
+    return _emit_json(deps["self_update_use_case"].version_status())
+
+
+def _run_update(args: argparse.Namespace, deps: dict) -> int:
+    return _emit_json(
+        deps["self_update_use_case"].update(
+            check_only=bool(getattr(args, "check", False)),
+            pull=not bool(getattr(args, "no_pull", False)),
+            update_path=not bool(getattr(args, "no_path", False)),
+            update_integrations=not bool(getattr(args, "no_integrations", False)),
+        )
+    )
 
 
 def _require_signer(deps: dict) -> None:

@@ -2,6 +2,15 @@
 
 Registro cronológico inverso de los cambios relevantes del proyecto. El resumen de cambios se mantiene en el [CHANGELOG.md](../../CHANGELOG.md) de la raíz.
 
+## 2026-12-15 — Autoactualizador (`gtm update`), visibilidad de versión (`gtm version`) y detección de desfase en extensiones
+
+| Área | Cambio | Estado |
+|---|---|---|
+| Versión (`__init__.py`, `cli.py`) | Versión subida a `0.2.0`; añadidos `gtm -V` / `gtm --version` y `gtm version` con commit local y estado de extensiones | Implementado |
+| Integrador (`agent_integrator.py`) | Marcador `<!-- gtm-version: ... -->` en `SKILL.md` / `.mdc` y `plugin.json` dinámico; `detect_agent_targets()` informa `installed_version`, `current_version` y `up_to_date` | Implementado |
+| Autoactualizador (`updater.py`) | `gtm update` (`--check`, `--no-pull`, `--no-path`, `--no-integrations`) ejecuta `git pull --ff-only`, sincroniza el shim `gtm.cmd` en `PATH` y actualiza todas las extensiones instaladas | Implementado |
+| Pruebas | `tests/unit/test_updater.py` (2 pruebas unitarias de detección de desfase, `gtm version` y `gtm update`) | En verde |
+
 ## 2026-12-15 — Auto-aprovisionamiento efímero F2 en `exec`, inferencia en `app token`, presets y soporte `pwsh`
 
 | Área | Cambio | Estado |

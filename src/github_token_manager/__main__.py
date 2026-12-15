@@ -29,6 +29,7 @@ from github_token_manager.application.use_cases import (
     PlatformInfoUseCase,
     ProvisionToolUseCase,
     RevokeInstallationTokenUseCase,
+    SelfUpdateUseCase,
     SetupUseCase,
     StartSessionUseCase,
     ToolsStatusUseCase,
@@ -82,6 +83,7 @@ from github_token_manager.infrastructure.session_store import (
 )
 from github_token_manager.infrastructure.storage import FileKeyProvider, JsonFileConfigStore
 from github_token_manager.infrastructure.tools import detect_tool, download_and_install, verify_sha256
+from github_token_manager.infrastructure.updater import get_version_info, run_self_update
 from github_token_manager.presentation.cli import run
 
 
@@ -310,6 +312,12 @@ def main(argv: list[str] | None = None) -> int:
             install_agent_integration,
             uninstall_agent_integration,
             Path(__file__).resolve().parents[2],
+        ),
+        "self_update_use_case": SelfUpdateUseCase(
+            version_fn=lambda root: get_version_info(root, git_bin=git_bin),
+            update_fn=lambda root, **kw: run_self_update(root, git_bin=git_bin, **kw),
+            detect_integrations_fn=detect_agent_targets,
+            project_root=project_root,
         ),
         "local_git_use_case": LocalGitUseCase(
             check_git_installation,

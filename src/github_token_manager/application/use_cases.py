@@ -1536,3 +1536,41 @@ class CloudBackupUseCase:
                 "ok": True,
                 "data": {"restored": True, "remote_key": remote_key, "target_dir": str(dest)},
             }
+
+
+class SelfUpdateUseCase:
+    """Consulta la versión en ejecución y ejecuta la autoactualización de gtm e integraciones."""
+
+    def __init__(self, version_fn, update_fn, detect_integrations_fn, project_root: Path) -> None:
+        self._version_fn = version_fn
+        self._update_fn = update_fn
+        self._detect_integrations_fn = detect_integrations_fn
+        self._project_root = project_root
+
+    def version_status(self) -> dict:
+        """Devuelve la versión actual y el estado/desfase de las extensiones instaladas."""
+        info = dict(self._version_fn(self._project_root))
+        targets = list(self._detect_integrations_fn())
+        installed = [t for t in targets if t.get("installed")]
+        outdated = [t["agent"] for t in installed if not t.get("up_to_date")]
+        info["integrations"] = installed
+        info["outdated_integrations"] = outdated
+        info["all_integrations_up_to_date"] = len(outdated) == 0
+        return {"schema": "gtm/v1", "ok": True, "data": info}
+
+    def update(
+        self,
+        check_only: bool = False,
+        pull: bool = True,
+        update_path: bool = True,
+        update_integrations: bool = True,
+    ) -> dict:
+        """Actualiza código, PATH y extensiones de agentes instaladas."""
+        res = self._update_fn(
+            self._project_root,
+            check_only=check_only,
+            pull=pull,
+            update_path=update_path,
+            update_integrations=update_integrations,
+        )
+        return {"schema": "gtm/v1", "ok": True, "data": res}

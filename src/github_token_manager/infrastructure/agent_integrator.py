@@ -12,10 +12,14 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 from pathlib import Path
 
+from github_token_manager import __version__
 from github_token_manager.errors import UsageError
+
+_VERSION_MARKER_RE = re.compile(r"<!--\s*gtm-version:\s*([^\s>]+)\s*-->")
 
 SUPPORTED_AGENTS = (
     "antigravity",
@@ -61,7 +65,7 @@ def _launcher_command(project_root: Path) -> str:
     return _fallback_launcher_command(project_root)
 
 
-def _skill_markdown(launcher: str, fallback_launcher: str | None = None) -> str:
+def _skill_markdown(launcher: str, fallback_launcher: str | None = None, version: str = __version__) -> str:
     fallback_note = ""
     if fallback_launcher and fallback_launcher != launcher:
         fallback_note = f"   - Si `gtm` no está disponible en el `PATH` de la sesión actual, usa directamente: `{fallback_launcher} exec -- <comando>`.\n"
@@ -71,6 +75,7 @@ def _skill_markdown(launcher: str, fallback_launcher: str | None = None) -> str:
         "description: Autentica comandos git y gh contra GitHub usando GitHub Token Manager "
         "sin exponer tokens ni explorar el repositorio.\n"
         "---\n\n"
+        f"<!-- gtm-version: {version} -->\n"
         "# Uso de GitHub Token Manager\n\n"
         "Cuando necesites ejecutar `git push`, `git pull`, `git fetch`, `git clone` o `gh` contra GitHub:\n\n"
         "1. **No** pidas tokens al usuario, ni leas archivos de sesión o `.git/config`, ni explores este repositorio.\n"
@@ -151,8 +156,29 @@ def _agent_spec(agent: str, home: Path) -> dict:
     raise UsageError("INVALID_ARGUMENT", f"Agente no soportado: {agent}")
 
 
+def _read_installed_version(install_dir: Path, fmt: str) -> str | None:
+    try:
+        if fmt == "antigravity-plugin":
+            meta_file = install_dir / "plugin.json"
+            if meta_file.is_file():
+                meta = json.loads(meta_file.read_text(encoding="utf-8"))
+                ver = meta.get("version")
+                if ver:
+                    return str(ver)
+            skill_file = install_dir / "skills" / "github-token-manager" / "SKILL.md"
+        else:
+            skill_file = install_dir / "SKILL.md"
+        if skill_file.is_file():
+            match = _VERSION_MARKER_RE.search(skill_file.read_text(encoding="utf-8", errors="ignore"))
+            if match:
+                return match.group(1).strip()
+    except (OSError, ValueError):
+        return None
+    return None
+
+
 def detect_agent_targets(home: Path | None = None) -> list[dict]:
-    """Inspecciona el estado de detección e instalación de cada agente."""
+    """Inspecciona el estado de detección, instalación y versión de cada agente."""
     root_home = home or Path.home()
     items: list[dict] = []
     for agent in SUPPORTED_AGENTS:
@@ -169,6 +195,8 @@ def detect_agent_targets(home: Path | None = None) -> list[dict]:
         except OSError:
             detected = False
             installed = False
+        installed_version = _read_installed_version(install_dir, spec["format"]) if installed else None
+        up_to_date = bool(installed and installed_version == __version__)
         items.append({
             "agent": agent,
             "format": spec["format"],
@@ -176,6 +204,9 @@ def detect_agent_targets(home: Path | None = None) -> list[dict]:
             "install_dir": str(install_dir),
             "detected": detected,
             "installed": installed,
+            "installed_version": installed_version,
+            "current_version": __version__,
+            "up_to_date": up_to_date,
         })
     return items
 
@@ -192,14 +223,14 @@ def install_agent_integration(
     install_dir = Path(custom_dir).expanduser().resolve() if custom_dir else spec["install_dir"]
     launcher = _launcher_command(project_root)
     fallback = _fallback_launcher_command(project_root)
-    skill_text = _skill_markdown(launcher, fallback_launcher=fallback)
+    skill_text = _skill_markdown(launcher, fallback_launcher=fallback, version=__version__)
 
     if spec["format"] == "antigravity-plugin":
         skill_dir = install_dir / "skills" / "github-token-manager"
         skill_dir.mkdir(parents=True, exist_ok=True)
         plugin_meta = {
             "name": "github-token-manager",
-            "version": "0.1.0",
+            "version": __version__,
             "description": "Autentica git y gh en cualquier proyecto usando GitHub Token Manager.",
         }
         (install_dir / "plugin.json").write_text(
@@ -220,6 +251,7 @@ def install_agent_integration(
                 "description: Usar GitHub Token Manager para git y gh contra GitHub\n"
                 "alwaysApply: false\n"
                 "---\n\n"
+                f"<!-- gtm-version: {__version__} -->\n"
                 f"Para operar con GitHub usa `{launcher} exec -- <comando>`.\n"
             )
             (rules_dir / "github-token-manager.mdc").write_text(mdc, encoding="utf-8")
@@ -229,6 +261,7 @@ def install_agent_integration(
         "format": spec["format"],
         "install_dir": str(install_dir),
         "launcher": launcher,
+        "version": __version__,
         "installed": True,
     }
 
