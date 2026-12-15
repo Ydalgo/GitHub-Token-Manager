@@ -34,6 +34,12 @@ from github_token_manager.domain.backup_policy import (
     is_protected_branch_force_push,
     requires_explicit_confirmation,
 )
+from github_token_manager.domain.github_command import (
+    extract_git_workdir,
+    infer_permissions_from_command,
+    infer_repo_from_command,
+    parse_github_repo_slug,
+)
 from github_token_manager.errors import AuthError, UsageError
 
 
@@ -319,6 +325,7 @@ class GitCredentialUseCase:
         config_store: ConfigStore | None = None,
         audit_log=None,
         cloud_backup_use_case=None,
+        auto_app_use_case: CreateInstallationTokenUseCase | None = None,
     ) -> None:
         self._session_store = session_store
         self._backup_manager = backup_manager
@@ -326,6 +333,7 @@ class GitCredentialUseCase:
         self._config_store = config_store
         self._audit_log = audit_log
         self._cloud_backup = cloud_backup_use_case
+        self._auto_app_use_case = auto_app_use_case
 
     def execute(self, action: str, attrs: dict[str, str]) -> dict[str, str] | None:
         if action != "get":
@@ -360,6 +368,7 @@ class ExecWithSessionUseCase:
         config_store: ConfigStore | None = None,
         audit_log=None,
         cloud_backup_use_case=None,
+        auto_app_use_case: CreateInstallationTokenUseCase | None = None,
     ) -> None:
         self._session_store = session_store
         self._backup_manager = backup_manager
@@ -367,8 +376,15 @@ class ExecWithSessionUseCase:
         self._config_store = config_store
         self._audit_log = audit_log
         self._cloud_backup = cloud_backup_use_case
+        self._auto_app_use_case = auto_app_use_case
 
-    def build_env(self, base_env: dict[str, str], token: str, is_git: bool = True) -> dict[str, str]:
+    def build_env(
+        self,
+        base_env: dict[str, str],
+        token: str,
+        is_git: bool = True,
+        rewrite_ssh: bool = False,
+    ) -> dict[str, str]:
         env = dict(base_env)
         env["GITHUB_TOKEN"] = token
         env["GH_TOKEN"] = token
@@ -386,6 +402,11 @@ class ExecWithSessionUseCase:
             ("credential.helper", ""),
             ("http.https://github.com/.extraheader", f"AUTHORIZATION: basic {basic}"),
         ]
+        if rewrite_ssh:
+            entries.extend([
+                ("url.https://github.com/.insteadOf", "git@github.com:"),
+                ("url.https://github.com/.insteadOf", "ssh://git@github.com/"),
+            ])
         for idx, (key, value) in enumerate(entries):
             pos = existing + idx
             env[f"GIT_CONFIG_KEY_{pos}"] = key
@@ -403,6 +424,8 @@ class ExecWithSessionUseCase:
         confirm_destructive: bool = False,
         revoke_after: bool = False,
         allow_any_binary: bool = False,
+        auto_app: bool = False,
+        permissions: dict[str, str] | None = None,
     ) -> int:
         if not command:
             raise UsageError("INVALID_ARGUMENT", "Indica el comando a ejecutar tras 'gtm exec --'")
@@ -431,24 +454,55 @@ class ExecWithSessionUseCase:
                 "CONFIRMATION_REQUIRED",
                 f"Operación crítica de cuenta ({crit_reason}): repite con 'gtm exec --confirm-destructive -- ...'",
             )
-        resolved = token or self._session_store.load()
-        if not resolved:
-            raise UsageError("CONFIG_ERROR", "No hay sesión guardada; ejecuta 'gtm login' primero")
-        is_git = Path(command[0]).stem.lower() == "git"
-        env = self.build_env(dict(base_env if base_env is not None else os.environ), resolved, is_git=is_git)
-        if self._backup_manager is not None:
-            destructive, reason = is_destructive_command(command)
-            if destructive:
-                bin_stem = Path(command[0]).stem.lower()
-                require_remote = (bin_stem == "gh") or (bin_stem == "git" and "push" in [c.lower() for c in command[1:]])
-                self._backup_manager.ensure_backup_before_destructive(
-                    repo_dir or os.getcwd(),
-                    reason or "operación destructiva",
-                    env=env,
-                    require_remote=require_remote,
+
+        ephemeral_token: str | None = None
+        if token:
+            resolved = token
+        elif auto_app:
+            if self._auto_app_use_case is None or not self._auto_app_use_case.is_app_configured():
+                raise UsageError("CONFIG_ERROR", "Falta configurar la GitHub App para usar --auto-app")
+            ephemeral_token, _ = self._auto_app_use_case.issue_ephemeral_token(
+                command,
+                repo_dir=repo_dir,
+                permissions=permissions,
+            )
+            resolved = ephemeral_token
+        else:
+            saved = self._session_store.load()
+            app_ready = self._auto_app_use_case is not None and self._auto_app_use_case.is_app_configured()
+            if not saved:
+                if app_ready:
+                    ephemeral_token, _ = self._auto_app_use_case.issue_ephemeral_token(
+                        command,
+                        repo_dir=repo_dir,
+                        permissions=permissions,
+                    )
+                    resolved = ephemeral_token
+                else:
+                    raise UsageError("CONFIG_ERROR", "No hay sesión guardada; ejecuta 'gtm login' primero")
+            elif app_ready and not self._auto_app_use_case.is_cached_session_sufficient(
+                saved,
+                command,
+                repo_dir=repo_dir,
+                permissions=permissions,
+            ):
+                ephemeral_token, _ = self._auto_app_use_case.issue_ephemeral_token(
+                    command,
+                    repo_dir=repo_dir,
+                    permissions=permissions,
                 )
-                if self._cloud_backup is not None and self._cloud_backup.is_auto_cloud_enabled():
-                    self._cloud_backup.push_snapshot(repo_dir=repo_dir or os.getcwd())
+                resolved = ephemeral_token
+            else:
+                resolved = saved
+
+        is_git = Path(command[0]).stem.lower() == "git"
+        rewrite_ssh = (
+            is_git
+            and self._auto_app_use_case is not None
+            and self._auto_app_use_case.uses_ssh_remote(command, repo_dir=repo_dir)
+        )
+        base = dict(base_env if base_env is not None else os.environ)
+        env = self.build_env(base, resolved, is_git=is_git, rewrite_ssh=rewrite_ssh)
         auto_revoke = revoke_after
         if not auto_revoke and self._config_store is not None:
             try:
@@ -457,12 +511,48 @@ class ExecWithSessionUseCase:
             except UsageError:
                 pass
         try:
+            if self._backup_manager is not None:
+                destructive, reason = is_destructive_command(command)
+                if destructive:
+                    bin_stem = Path(command[0]).stem.lower()
+                    require_remote = (bin_stem == "gh") or (bin_stem == "git" and "push" in [c.lower() for c in command[1:]])
+                    self._backup_manager.ensure_backup_before_destructive(
+                        repo_dir or os.getcwd(),
+                        reason or "operación destructiva",
+                        env=env,
+                        require_remote=require_remote,
+                    )
+                    if self._cloud_backup is not None and self._cloud_backup.is_auto_cloud_enabled():
+                        self._cloud_backup.push_snapshot(repo_dir=repo_dir or os.getcwd())
             completed = runner(command, env=env)
+            if (
+                int(completed.returncode) != 0
+                and ephemeral_token is None
+                and token is None
+                and self._auto_app_use_case is not None
+                and self._auto_app_use_case.is_app_configured()
+            ):
+                try:
+                    ephemeral_token, _ = self._auto_app_use_case.issue_ephemeral_token(
+                        command,
+                        repo_dir=repo_dir,
+                        permissions=permissions,
+                    )
+                except UsageError:
+                    ephemeral_token = None
+                if ephemeral_token is not None:
+                    retry_env = self.build_env(base, ephemeral_token, is_git=is_git, rewrite_ssh=rewrite_ssh)
+                    completed = runner(command, env=retry_env)
             if self._audit_log is not None:
                 self._audit_log.record(command[0], sub, f"rc_{completed.returncode}")
             return int(completed.returncode)
         finally:
-            if auto_revoke and token is None and self._revoke_fn is not None:
+            if ephemeral_token is not None and self._auto_app_use_case is not None:
+                try:
+                    self._auto_app_use_case.revoke_ephemeral_token(ephemeral_token)
+                except Exception:
+                    pass
+            elif auto_revoke and token is None and self._revoke_fn is not None:
                 try:
                     self._revoke_fn()
                 except Exception:
@@ -540,11 +630,12 @@ class CreateInstallationTokenUseCase:
         self,
         config_store: ConfigStore,
         key_provider: KeyProvider,
-        token_signer: TokenSigner,
+        token_signer: TokenSigner | None,
         clock: Clock,
         github_api: GitHubApiClient,
         session_store: SessionStore | None = None,
         token_cache: InstallationTokenCache | None = None,
+        remote_url_fn=None,
     ) -> None:
         self._config_store = config_store
         self._key_provider = key_provider
@@ -553,6 +644,156 @@ class CreateInstallationTokenUseCase:
         self._github_api = github_api
         self._session_store = session_store
         self._token_cache = token_cache
+        self._remote_url_fn = remote_url_fn
+
+    def is_app_configured(self, config: dict | None = None) -> bool:
+        """Indica si existen credenciales de GitHub App y firmador JWT disponibles."""
+        if self._token_signer is None:
+            return False
+        try:
+            cfg = config or self._config_store.load()
+        except UsageError:
+            return False
+        return bool(cfg and cfg.get("app_id") and cfg.get("private_key_path"))
+
+    def uses_ssh_remote(self, command: list[str], repo_dir: str | None = None) -> bool:
+        """Indica si el remoto `origin` del repositorio usa URL SSH de GitHub."""
+        if self._remote_url_fn is None:
+            return False
+        effective_dir = extract_git_workdir(command) or repo_dir
+        url = self._remote_url_fn(effective_dir) or ""
+        lower = url.strip().lower()
+        return lower.startswith("git@github.com:") or lower.startswith("ssh://git@github.com/")
+
+    def is_cached_session_sufficient(
+        self,
+        token: str,
+        command: list[str],
+        repo_dir: str | None = None,
+        permissions: dict[str, str] | None = None,
+    ) -> bool:
+        """Comprueba si el token guardado cubre sin caducar el repo y permisos del comando."""
+        if not token.startswith("ghs_"):
+            return True
+        if self._token_cache is None:
+            return True
+        entry = self._token_cache.load_entry()
+        if not entry or entry.get("token") != token:
+            return False
+        raw_exp = entry.get("expires_at")
+        if not raw_exp:
+            return False
+        try:
+            expires_at = datetime.fromisoformat(str(raw_exp).replace("Z", "+00:00"))
+        except ValueError:
+            return False
+        if expires_at.tzinfo is None:
+            expires_at = expires_at.replace(tzinfo=timezone.utc)
+        if expires_at <= self._clock.now() + timedelta(minutes=1):
+            return False
+        repos, _ = self._resolve_repo_and_owner(None, repo_dir=repo_dir, command=command)
+        cached_repos = entry.get("repositories") or []
+        if repos and cached_repos and not set(repos).issubset(set(cached_repos)):
+            return False
+        needed = dict(permissions) if permissions else infer_permissions_from_command(command)
+        granted = entry.get("permissions") or {}
+        for key, req_level in needed.items():
+            cur_level = granted.get(key)
+            if not cur_level:
+                return False
+            if req_level == "write" and cur_level != "write":
+                return False
+        return True
+
+    def _resolve_repo_and_owner(
+        self,
+        repositories: list[str] | None,
+        repo_dir: str | None = None,
+        command: list[str] | None = None,
+    ) -> tuple[list[str] | None, str | None]:
+        inferred_owner: str | None = None
+        if repositories:
+            normalized_repos: list[str] = []
+            for raw_repo in repositories:
+                parsed = parse_github_repo_slug(raw_repo)
+                if parsed is not None:
+                    owner, repo_name = parsed
+                    if inferred_owner is None:
+                        inferred_owner = owner
+                    normalized_repos.append(repo_name)
+                    continue
+                item = raw_repo.strip().rstrip("/").removesuffix(".git")
+                if "/" in item:
+                    item = item.rsplit("/", 1)[-1]
+                if not item:
+                    raise UsageError("INVALID_ARGUMENT", f"Nombre de repositorio inválido: '{raw_repo}'")
+                normalized_repos.append(item)
+            if inferred_owner is None and self._remote_url_fn is not None:
+                parsed_remote = parse_github_repo_slug(self._remote_url_fn(repo_dir))
+                if parsed_remote is not None:
+                    inferred_owner = parsed_remote[0]
+            return normalized_repos, inferred_owner
+
+        if command:
+            parsed_cmd = infer_repo_from_command(command)
+            if parsed_cmd is not None:
+                return [parsed_cmd[1]], parsed_cmd[0]
+
+        if self._remote_url_fn is not None:
+            effective_dir = (extract_git_workdir(command) if command else None) or repo_dir
+            parsed_remote = parse_github_repo_slug(self._remote_url_fn(effective_dir))
+            if parsed_remote is not None:
+                return [parsed_remote[1]], parsed_remote[0]
+        return None, None
+
+    def _resolve_installation_id(
+        self,
+        installation_id: int | None,
+        owner: str | None,
+        jwt_token: str,
+    ) -> int:
+        if installation_id is not None:
+            return int(installation_id)
+        installations = self._github_api.get_installations(jwt_token)
+        if not isinstance(installations, list) or not installations:
+            raise UsageError("CONFIG_ERROR", "No hay instalaciones disponibles para la GitHub App")
+        if owner:
+            matches = [
+                inst for inst in installations
+                if str((inst.get("account") or {}).get("login") or "").lower() == owner.lower()
+            ]
+            if len(matches) == 1:
+                return int(matches[0]["id"])
+            if not matches:
+                raise UsageError("CONFIG_ERROR", f"No hay instalación de la GitHub App para '{owner}'")
+            raise UsageError(
+                "CONFIG_ERROR",
+                f"Múltiples instalaciones coinciden con '{owner}'; indica --installation-id",
+            )
+        if len(installations) == 1:
+            return int(installations[0]["id"])
+        raise UsageError(
+            "CONFIG_ERROR",
+            "No se pudo deducir --installation-id; indícalo o ejecuta dentro de un repositorio GitHub",
+        )
+
+    def _build_jwt(self, config: dict | None = None) -> tuple[dict, str]:
+        if self._token_signer is None:
+            raise UsageError(
+                "CONFIG_ERROR",
+                "Falta la dependencia de firma (PyJWT/cryptography). Instálala con: pip install PyJWT cryptography",
+            )
+        cfg = config or self._config_store.load()
+        if not cfg.get("app_id") or not cfg.get("private_key_path"):
+            raise UsageError("CONFIG_ERROR", "La GitHub App no está configurada (faltan app_id/private_key_path)")
+        jwt_token = _app_credentials(
+            self._config_store,
+            self._key_provider,
+            self._token_signer,
+            self._clock,
+            cfg,
+        )
+        return cfg, jwt_token
 
     def _valid_cached(
         self,
@@ -583,23 +824,20 @@ class CreateInstallationTokenUseCase:
 
     def execute(
         self,
-        installation_id: int,
+        installation_id: int | None = None,
         repositories: list[str] | None = None,
         permissions: dict[str, str] | None = None,
         config: dict | None = None,
         save_session: bool = False,
         force_refresh: bool = False,
+        repo_dir: str | None = None,
     ) -> dict:
-        if repositories:
-            normalized_repos: list[str] = []
-            for raw_repo in repositories:
-                item = raw_repo.strip().rstrip("/").removesuffix(".git")
-                if "/" in item:
-                    item = item.rsplit("/", 1)[-1]
-                if not item:
-                    raise UsageError("INVALID_ARGUMENT", f"Nombre de repositorio inválido: '{raw_repo}'")
-                normalized_repos.append(item)
-            repositories = normalized_repos
+        repositories, inferred_owner = self._resolve_repo_and_owner(repositories, repo_dir=repo_dir)
+
+        jwt_token: str | None = None
+        if installation_id is None:
+            _, jwt_token = self._build_jwt(config)
+            installation_id = self._resolve_installation_id(None, inferred_owner, jwt_token)
 
         if not force_refresh:
             cached_entry = self._valid_cached(installation_id, repositories, permissions)
@@ -619,14 +857,8 @@ class CreateInstallationTokenUseCase:
                     },
                 }
 
-        cfg = config or self._config_store.load()
-        jwt_token = _app_credentials(
-            self._config_store,
-            self._key_provider,
-            self._token_signer,
-            self._clock,
-            cfg,
-        )
+        if jwt_token is None:
+            _, jwt_token = self._build_jwt(config)
         raw = self._github_api.create_installation_token(
             jwt_token,
             installation_id=installation_id,
@@ -661,6 +893,47 @@ class CreateInstallationTokenUseCase:
                 "cached": False,
             },
         }
+
+    def issue_ephemeral_token(
+        self,
+        command: list[str],
+        repo_dir: str | None = None,
+        permissions: dict[str, str] | None = None,
+        config: dict | None = None,
+    ) -> tuple[str, dict]:
+        """Genera un token efímero en memoria sin persistir en disco ni sobrescribir la sesión."""
+        repositories, inferred_owner = self._resolve_repo_and_owner(
+            None,
+            repo_dir=repo_dir,
+            command=command,
+        )
+        if not repositories or not inferred_owner:
+            raise UsageError(
+                "CONFIG_ERROR",
+                "No se pudo deducir el repositorio GitHub desde 'origin' o los argumentos del comando",
+            )
+        effective_perms = dict(permissions) if permissions else infer_permissions_from_command(command)
+        _, jwt_token = self._build_jwt(config)
+        installation_id = self._resolve_installation_id(None, inferred_owner, jwt_token)
+        raw = self._github_api.create_installation_token(
+            jwt_token,
+            installation_id=installation_id,
+            repositories=repositories,
+            permissions=effective_perms,
+        )
+        token = raw.get("token")
+        if not token:
+            raise AuthError("GitHub no devolvió un token de instalación válido")
+        return token, {
+            "installation_id": installation_id,
+            "repositories": repositories,
+            "permissions": raw.get("permissions", effective_perms),
+        }
+
+    def revoke_ephemeral_token(self, token: str) -> None:
+        """Revoca en GitHub un token efímero en memoria sin alterar caché ni sesión en disco."""
+        if token:
+            self._github_api.revoke_installation_token(token)
 
 
 class RevokeInstallationTokenUseCase:

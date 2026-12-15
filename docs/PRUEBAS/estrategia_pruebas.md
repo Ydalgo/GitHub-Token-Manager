@@ -1,6 +1,6 @@
 # Estrategia de pruebas
 
-> **Estado:** suite en verde con 106 pruebas (94 unitarias, 8 de integración y 4 de conformidad). Verificada en Windows local, en Linux (Docker `python:3.12-slim`), en GitHub Actions (`ubuntu-latest` y `windows-latest`) y con pruebas reales de extremo a extremo contra la API de GitHub para el flujo F2 (`app installations`, `app token` acotado, rechazo 403 en otro repositorio y `app revoke`).
+> **Estado:** 113 pruebas totales (101 unitarias, 8 de integración y 4 de conformidad). Verificadas en Windows local (nota: las pruebas con servidor HTTP loopback en `127.0.0.1` requieren ejecutarse fuera de sandboxes con bloqueo de red local).
 
 ## 1. Objetivos
 

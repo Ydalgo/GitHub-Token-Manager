@@ -153,3 +153,22 @@ def install_git_optional(
         target="binarios",
         filename=filename,
     )
+
+
+def get_git_remote_url(repo_dir: str | None = None, remote: str = "origin", git_bin: str = "git") -> str | None:
+    """Obtiene la URL del remoto indicado (`origin` por defecto) sin exponer errores si no es repo Git."""
+    cwd = str(Path(repo_dir).resolve()) if repo_dir else os.getcwd()
+    try:
+        proc = subprocess.run(
+            [git_bin, "remote", "get-url", remote],
+            cwd=cwd,
+            capture_output=True,
+            text=True,
+            timeout=5,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if proc.returncode != 0:
+        return None
+    url = proc.stdout.strip()
+    return url or None

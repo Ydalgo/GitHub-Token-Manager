@@ -71,6 +71,7 @@ from github_token_manager.infrastructure.git_local import (
     check_contribution_policy,
     check_git_installation,
     configure_git_identity,
+    get_git_remote_url,
     install_git_optional,
 )
 from github_token_manager.infrastructure.platform import PlatformSystemInfoProvider
@@ -210,6 +211,17 @@ def main(argv: list[str] | None = None) -> int:
     except Exception:
         pass
 
+    app_token_uc = CreateInstallationTokenUseCase(
+        config_store=config_store,
+        key_provider=key_provider,
+        token_signer=effective_signer,
+        clock=SystemClock(),
+        github_api=UrllibGitHubApiClient(),
+        session_store=session_store,
+        token_cache=token_cache,
+        remote_url_fn=lambda repo_dir=None: get_git_remote_url(repo_dir=repo_dir, git_bin=git_bin),
+    )
+
     deps: dict = {
         "platform_use_case": PlatformInfoUseCase(system_info_provider),
         "config_store": config_store,
@@ -234,15 +246,7 @@ def main(argv: list[str] | None = None) -> int:
             clock=SystemClock(),
             github_api=UrllibGitHubApiClient(),
         ),
-        "app_token_use_case": CreateInstallationTokenUseCase(
-            config_store=config_store,
-            key_provider=key_provider,
-            token_signer=effective_signer,
-            clock=SystemClock(),
-            github_api=UrllibGitHubApiClient(),
-            session_store=session_store,
-            token_cache=token_cache,
-        ),
+        "app_token_use_case": app_token_uc,
         "app_revoke_use_case": app_revoke_uc,
         "doctor_use_case": DoctorUseCase(
             config_store=config_store,
@@ -262,6 +266,7 @@ def main(argv: list[str] | None = None) -> int:
             config_store=config_store,
             audit_log=HashChainedAuditLog(info.data_dir, profile=profile),
             cloud_backup_use_case=cloud_backup_uc,
+            auto_app_use_case=app_token_uc,
         ),
         "audit_log": HashChainedAuditLog(info.data_dir, profile=profile),
         "broker_factory": lambda pem_path, port=0: GtmBrokerServer(

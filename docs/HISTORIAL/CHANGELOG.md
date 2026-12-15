@@ -2,6 +2,15 @@
 
 Registro cronológico inverso de los cambios relevantes del proyecto. El resumen de cambios se mantiene en el [CHANGELOG.md](../../CHANGELOG.md) de la raíz.
 
+## 2026-12-15 — Auto-aprovisionamiento efímero F2 en `exec`, inferencia en `app token`, presets y soporte `pwsh`
+
+| Área | Cambio | Estado |
+|---|---|---|
+| Dominio (`github_command.py`) | Reglas puras para parsear URLs/slugs de GitHub (`parse_github_repo_slug`), extraer `-C <dir>`, inferir repositorio desde `git clone`/`gh --repo`, inferir permisos mínimos por subcomando (`infer_permissions_from_command`) y presets `read`/`write`/`pr` | Implementado |
+| Casos de uso (`use_cases.py`) | `CreateInstallationTokenUseCase` deduce `--repo` e `--installation-id` desde `remote.origin.url` y genera tokens efímeros en memoria (`issue_ephemeral_token`/`revoke_ephemeral_token`); `ExecWithSessionUseCase` auto-aprovisiona y revoca al terminar cuando no hay sesión activa o con `--auto-app` | Implementado |
+| CLI y Windows (`cli.py`, `gtm.cmd`, `instalar_path.ps1`) | Presets `--read`, `--write`, `--pr` y `--auto-app` en `exec` y `app token`; shim `gtm.cmd` en raíz y script `herramientas/windows/instalar_path.ps1` para registrar `gtm` en `PATH` de usuario; `agent_integrator.py` y `SKILL.md` actualizados para PowerShell (`& "..."`) y nota de sandbox | Implementado |
+| Pruebas | `tests/unit/test_auto_app.py` (7 pruebas unitarias de dominio, casos de uso y CLI) | En verde |
+
 ## 2026-12-04 — Propuesta ADR-0007 (respaldo local append-only) e IDEA-002 (nube cifrada)
 
 | Área | Cambio | Estado |

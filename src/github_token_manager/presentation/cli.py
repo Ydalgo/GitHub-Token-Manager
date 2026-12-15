@@ -15,6 +15,7 @@ import sys
 from pathlib import Path
 
 from github_token_manager.application.use_cases import PlatformInfoUseCase
+from github_token_manager.domain.github_command import resolve_permission_preset
 from github_token_manager.errors import (
     AppError,
     EXIT_INTERNAL,
@@ -71,9 +72,12 @@ def build_parser() -> argparse.ArgumentParser:
     p_inst.set_defaults(func=_run_app_installations)
 
     p_tok = app_sub.add_parser("token", help="Solicita un token temporal de instalacion acotado")
-    p_tok.add_argument("--installation-id", type=int, required=True, help="ID de instalacion de la GitHub App")
-    p_tok.add_argument("--repo", action="append", default=[], help="Repositorio permitido (repetible)")
+    p_tok.add_argument("--installation-id", type=int, default=None, help="ID de instalacion de la GitHub App (opcional si se deduce del repo)")
+    p_tok.add_argument("--repo", action="append", default=[], help="Repositorio permitido (opcional si se deduce de origin; repetible)")
     p_tok.add_argument("--perm", action="append", default=[], help="Permiso clave=valor (p. ej. contents=write)")
+    p_tok.add_argument("--read", action="store_true", help="Preset de permiso de solo lectura (contents=read)")
+    p_tok.add_argument("--write", action="store_true", help="Preset de permiso de escritura (contents=write)")
+    p_tok.add_argument("--pr", action="store_true", help="Preset de permiso para PRs (contents=write, pull_requests=write)")
     p_tok.add_argument("--config", help="Ruta alternativa del archivo de configuración")
     p_tok.add_argument("--save-session", action="store_true", help="Guarda el token temporal en SessionStore")
     p_tok.add_argument("--force", action="store_true", help="Ignora la cache y solicita un token nuevo")
@@ -134,6 +138,15 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="Permite ejecutar binarios distintos de git/gh bajo confirmacion humana",
     )
+    p_exec.add_argument(
+        "--auto-app",
+        action="store_true",
+        help="Fuerza un token efimero de GitHub App en memoria y lo revoca al terminar",
+    )
+    p_exec.add_argument("--read", action="store_true", help="Preset de permiso de solo lectura para auto-app")
+    p_exec.add_argument("--write", action="store_true", help="Preset de permiso de escritura para auto-app")
+    p_exec.add_argument("--pr", action="store_true", help="Preset de permiso para PRs en auto-app")
+    p_exec.add_argument("--perm", action="append", default=[], help="Permiso clave=valor para auto-app")
     p_exec.add_argument("cmd", nargs=argparse.REMAINDER, help="Comando a ejecutar (p. ej. -- git push origin main)")
     p_exec.set_defaults(func=_run_exec)
 
@@ -399,17 +412,33 @@ def _run_git_credential(args: argparse.Namespace, deps: dict) -> int:
     return EXIT_OK
 
 
+def _parse_permissions(args: argparse.Namespace) -> dict[str, str]:
+    permissions: dict[str, str] = {}
+    for preset in ("read", "write", "pr"):
+        if getattr(args, preset, False):
+            permissions.update(resolve_permission_preset(preset))
+    for item in getattr(args, "perm", []) or []:
+        if "=" not in item:
+            raise UsageError("INVALID_ARGUMENT", f"Permiso inválido '{item}'. Usa formato clave=valor")
+        key, value = item.split("=", 1)
+        permissions[key.strip()] = value.strip()
+    return permissions
+
+
 def _run_exec(args: argparse.Namespace, deps: dict) -> int:
     cmd = list(getattr(args, "cmd", []) or [])
     if cmd and cmd[0] == "--":
         cmd = cmd[1:]
     token = os.environ.get("GTM_TOKEN")
+    permissions = _parse_permissions(args)
     return deps["exec_use_case"].execute(
         cmd,
         token=token,
         confirm_destructive=bool(getattr(args, "confirm_destructive", False)),
         revoke_after=bool(getattr(args, "revoke_after", False)),
         allow_any_binary=bool(getattr(args, "allow_any_binary", False)),
+        auto_app=bool(getattr(args, "auto_app", False)),
+        permissions=permissions or None,
     )
 
 
@@ -539,15 +568,10 @@ def _run_app_installations(args: argparse.Namespace, deps: dict) -> int:
 def _run_app_token(args: argparse.Namespace, deps: dict) -> int:
     _require_signer(deps)
     cfg = _load_config(args, deps)
-    permissions: dict[str, str] = {}
-    for item in getattr(args, "perm", []) or []:
-        if "=" not in item:
-            raise UsageError("INVALID_ARGUMENT", f"Permiso inválido '{item}'. Usa formato clave=valor")
-        key, value = item.split("=", 1)
-        permissions[key.strip()] = value.strip()
+    permissions = _parse_permissions(args)
     return _emit_json(
         deps["app_token_use_case"].execute(
-            installation_id=args.installation_id,
+            installation_id=getattr(args, "installation_id", None),
             repositories=list(getattr(args, "repo", []) or []) or None,
             permissions=permissions or None,
             config=cfg,

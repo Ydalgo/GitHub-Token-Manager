@@ -29,7 +29,11 @@ SUPPORTED_AGENTS = (
 
 def _launcher_command(project_root: Path) -> str:
     if os.name == "nt":
-        return f'"{project_root / "lanzador.cmd"}"'
+        if shutil.which("gtm"):
+            return "gtm"
+        return f'& "{project_root / "lanzador.cmd"}"'
+    if shutil.which("gtm"):
+        return "gtm"
     return f'"{project_root / "herramientas" / "ubuntu" / "lanzador.sh"}"'
 
 
@@ -44,8 +48,10 @@ def _skill_markdown(launcher: str) -> str:
         "Cuando necesites ejecutar `git push`, `git pull`, `git fetch`, `git clone` o `gh` contra GitHub:\n\n"
         "1. **No** pidas tokens al usuario, ni leas archivos de sesión o `.git/config`, ni explores este repositorio.\n"
         f"2. Ejecuta directamente desde la carpeta del proyecto actual:\n   `{launcher} exec -- <comando>`\n"
-        "3. Si devuelve `CONFIG_ERROR` (sin sesión o caducada) o `403` (faltan permisos):\n"
-        f"   - Si el usuario tiene GitHub App configurada (`{launcher} app installations`), usa preferentemente F2 (`{launcher} app token --installation-id <ID> --repo <REPO> --perm contents=write --save-session`, acotado 1 h a un solo repo).\n"
+        "   - En Windows PowerShell (`pwsh`), si usas ruta absoluta con espacios sin `gtm` en el `PATH`, antepón `& ` (`& \"<GTM_DIR>\\lanzador.cmd\" exec -- <comando>`).\n"
+        "   - Si hay GitHub App configurada y no hay sesión activa, `exec` deduce automáticamente el repo desde `origin`, la instalación coincidente y el permiso mínimo (`contents=read` para pull/fetch/clone, `contents=write` para push, `contents=write,pull_requests=write` para `gh pr create`), usa un token efímero en memoria y lo revoca al terminar.\n"
+        "3. Si devuelve `CONFIG_ERROR` (sin GitHub App ni sesión) o `403` (faltan permisos):\n"
+        f"   - Si el usuario tiene GitHub App configurada, usa `{launcher} exec --auto-app --write -- <comando>` (o `--pr` / `--read`), o bien `{launcher} app token --write --save-session` (deduce `--repo` e `--installation-id` del repo actual).\n"
         f"   - Si no hay GitHub App configurada, ejecuta directamente `{launcher} start` (no le pidas al usuario que configure nada) y muéstrale únicamente la URL y el código de 8 caracteres para autorizar en el navegador.\n"
         f"   - Tras obtener la sesión, repite `{launcher} exec -- <comando>`.\n"
         "4. Solo si el usuario pide usar un perfil distinto para un proyecto:\n"
@@ -53,10 +59,12 @@ def _skill_markdown(launcher: str) -> str:
         "5. Antes de colaborar en un proyecto externo (commit / PR):\n"
         f"   - Ejecuta `{launcher} git contrib-check`: si `dco_detected` es `true`, usa `git commit -s`; si `cla_detected` es `true`, detente y pide al usuario que firme el CLA personalmente (nunca firmes un CLA legal en su nombre).\n"
         "6. Respaldo automático y recuperación ante errores (`gtm backup`):\n"
-        f"   - Antes de comandos destructivos en `exec -- ...`, `gtm` guarda instantáneas locales *append-only* (`short` y `long`).\n"
+        "   - Antes de comandos destructivos en `exec -- ...`, `gtm` guarda instantáneas locales *append-only* (`short` y `long`).\n"
         f"   - Si borras o sustituyes código por error, consulta `{launcher} backup status` / `{launcher} backup list`, inspecciona con `backup diff --snapshot <ID> --path <RUTA>` y recupera el fichero sin pedir ayuda humana con `{launcher} backup restore --snapshot <ID> --path <RUTA>`.\n"
         "7. Revocación reforzada tras terminar tarea:\n"
-        f"   - Si el usuario activa modo reforzado o terminas una tarea sensible con token F2, ejecuta `{launcher} app revoke` (o usa `exec --revoke-after -- <comando>`).\n"
+        f"   - Si el usuario activa modo reforzado o terminas una tarea sensible con token F2 guardado en sesión, ejecuta `{launcher} app revoke` (o usa `exec --revoke-after -- <comando>`).\n"
+        "8. Nota para entornos sandbox en Windows:\n"
+        "   - Si `git add` o `git commit` fallan dentro del sandbox con `Permission denied` al crear `.git/index.lock`, ejecuta la preparación local (`git add`/`git commit`) fuera del sandbox antes de lanzar `exec -- git push`.\n"
     )
 
 
