@@ -12,9 +12,11 @@ from datetime import datetime, timedelta, timezone
 from github_token_manager.application.use_cases import (
     CreateInstallationTokenUseCase,
     ExecWithSessionUseCase,
+    ShipUseCase,
 )
 from github_token_manager.domain.github_command import (
     extract_git_workdir,
+    find_forbidden_git_status_files,
     infer_permissions_from_command,
     infer_repo_from_command,
     parse_github_repo_slug,
@@ -316,6 +318,34 @@ class AutoAppUseCaseAndCliTest(unittest.TestCase):
         self.assertEqual(rc, 0)
         self.assertEqual(tokens_seen, ["gho_CADUCADO", "ghs_EFIMERO_123"])
         self.assertEqual(api.revoked_tokens, ["ghs_EFIMERO_123"])
+
+    def test_ship_bloquea_archivos_sensibles_y_hace_push_si_esta_limpio(self) -> None:
+        self.assertEqual(
+            find_forbidden_git_status_files("?? datos/local.db\n?? app.log\n?? .env.local\n M src/main.py\n"),
+            [".env.local", "app.log", "datos/local.db"],
+        )
+        api = _FakeGitHubApi()
+        store = _MemorySessionStore(token=None)
+        app_uc = CreateInstallationTokenUseCase(
+            config_store=_FakeConfigStore(),
+            key_provider=_FakeKeyProvider(),
+            token_signer=_FakeSigner(),
+            clock=_FakeClock(),
+            github_api=api,
+            remote_url_fn=lambda _dir=None: "https://github.com/Ydalgo/GuarIdA.git",
+        )
+        exec_uc = ExecWithSessionUseCase(store, auto_app_use_case=app_uc)
+
+        ship_blocked = ShipUseCase(exec_uc, status_fn=lambda _d=None: "?? datos.db\n", branch_fn=lambda _d=None: "main")
+        with self.assertRaises(UsageError) as ctx:
+            ship_blocked.execute()
+        self.assertEqual(ctx.exception.code, "SECURITY_BLOCKED")
+
+        ship_clean = ShipUseCase(exec_uc, status_fn=lambda _d=None: " M src/app.py\n", branch_fn=lambda _d=None: "main")
+        out = io.StringIO()
+        code = run(["ship", "--check-only"], deps={"ship_use_case": ship_clean, "stdout": out, "stderr": io.StringIO()})
+        self.assertEqual(code, 0)
+        self.assertTrue(json.loads(out.getvalue())["data"]["clean_for_ship"])
 
 
 if __name__ == "__main__":

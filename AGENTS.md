@@ -104,7 +104,7 @@ $env:PYTHONPATH = "src"
 python -m unittest discover -s tests -v
 ```
 
-Estado actual: 115 pruebas registradas (103 unitarias, 8 de integración y 4 de conformidad sobre `gtm/v1`). El detalle y las ejecuciones registradas están en `docs/PRUEBAS/estrategia_pruebas.md`.
+Estado actual: 116 pruebas registradas (104 unitarias, 8 de integración y 4 de conformidad sobre `gtm/v1`). El detalle y las ejecuciones registradas están en `docs/PRUEBAS/estrategia_pruebas.md`.
 
 Reglas: la presentación no contiene reglas de negocio, y la regla de dependencia entre capas se comprueba con una prueba automática.
 

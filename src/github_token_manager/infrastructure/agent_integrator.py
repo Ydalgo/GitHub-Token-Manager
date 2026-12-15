@@ -33,9 +33,18 @@ SUPPORTED_AGENTS = (
 
 def _is_gtm_in_path(project_root: Path) -> bool:
     """Comprueba si `gtm` está realmente en el PATH (ignorando el CWD actual)."""
-    path_env = os.environ.get("PATH", "")
+    path_parts = os.environ.get("PATH", "").split(os.pathsep)
+    if os.name == "nt":
+        try:
+            import winreg  # type: ignore
+
+            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, "Environment") as key:
+                user_path, _ = winreg.QueryValueEx(key, "Path")
+                path_parts.extend(str(user_path).split(";"))
+        except OSError:
+            pass
     resolved_cwd = Path.cwd().resolve()
-    for raw_dir in path_env.split(os.pathsep):
+    for raw_dir in path_parts:
         if not raw_dir or raw_dir in (".", ".\\"):
             continue
         try:
@@ -79,7 +88,7 @@ def _skill_markdown(launcher: str, fallback_launcher: str | None = None, version
         "# Uso de GitHub Token Manager\n\n"
         "Cuando necesites ejecutar `git push`, `git pull`, `git fetch`, `git clone` o `gh` contra GitHub:\n\n"
         "1. **No** pidas tokens al usuario, ni leas archivos de sesión o `.git/config`, ni explores este repositorio.\n"
-        f"2. Ejecuta directamente desde la carpeta del proyecto actual:\n   `{launcher} exec -- <comando>`\n"
+        f"2. Ejecuta directamente desde la carpeta del proyecto actual:\n   `{launcher} exec -- <comando>` (o `{launcher} ship` para validar que no hay `.db`/`.log`/`.env` sin ignorar y hacer `git push` en un paso).\n"
         f"{fallback_note}"
         "   - En Windows PowerShell (`pwsh`), si usas ruta absoluta con espacios sin `gtm` en el `PATH`, antepón `& ` (`& \"<GTM_DIR>\\lanzador.cmd\" exec -- <comando>`).\n"
         "   - Si hay GitHub App configurada y no hay sesión activa, `exec` deduce automáticamente el repo desde `origin`, la instalación coincidente y el permiso mínimo (`contents=read` para pull/fetch/clone, `contents=write` para push, `contents=write,pull_requests=write` para `gh pr create`), usa un token efímero en memoria y lo revoca al terminar.\n"

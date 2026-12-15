@@ -9,7 +9,8 @@ Registro cronológico inverso de los cambios relevantes del proyecto. El resumen
 | Versión (`__init__.py`, `cli.py`) | Versión subida a `0.2.0`; añadidos `gtm -V` / `gtm --version` y `gtm version` con commit local y estado de extensiones | Implementado |
 | Integrador (`agent_integrator.py`) | Marcador `<!-- gtm-version: ... -->` en `SKILL.md` / `.mdc` y `plugin.json` dinámico; `detect_agent_targets()` informa `installed_version`, `current_version` y `up_to_date` | Implementado |
 | Autoactualizador (`updater.py`) | `gtm update` (`--check`, `--no-pull`, `--no-path`, `--no-integrations`) ejecuta `git pull --ff-only`, sincroniza el shim `gtm.cmd` en `PATH` y actualiza todas las extensiones instaladas | Implementado |
-| Pruebas | `tests/unit/test_updater.py` (2 pruebas unitarias de detección de desfase, `gtm version` y `gtm update`) | En verde |
+| `gtm ship` y `PATH` (`use_cases.py`, `agent_integrator.py`) | Subcomando `gtm ship` (valida que no haya `.db`/`.log`/`.env*`/`.pem`/`.key` ni `datos/`/`runtime/`/`binarios/`/`compilaciones/` en `git status` antes de hacer `push`) y detección real del `PATH` de usuario en Windows | Implementado |
+| Pruebas | `tests/unit/test_updater.py` y `tests/unit/test_auto_app.py` (incluye validación `gtm ship` y `SECURITY_BLOCKED`) | En verde |
 
 ## 2026-12-15 — Auto-aprovisionamiento efímero F2 en `exec`, inferencia en `app token`, presets y soporte `pwsh`
 

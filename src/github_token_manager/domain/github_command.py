@@ -1,6 +1,6 @@
 # SPDX-FileCopyrightText: 2026 Ydalgo
 # SPDX-License-Identifier: AGPL-3.0-or-later OR EUPL-1.2
-"""Reglas puras de dominio para inferencia de repositorio GitHub y permisos mínimos."""
+"""Reglas puras de dominio para inferencia de repositorio GitHub, permisos y validación."""
 
 from __future__ import annotations
 
@@ -29,7 +29,9 @@ _GH_PR_READ_ACTIONS = frozenset({"list", "view", "status", "diff", "checks"})
 _GH_ISSUE_WRITE_ACTIONS = frozenset({"create", "edit", "close", "reopen", "comment"})
 _GH_ISSUE_READ_ACTIONS = frozenset({"list", "view", "status"})
 _GH_RELEASE_WRITE_ACTIONS = frozenset({"create", "upload", "delete", "edit"})
-_GH_RELEASE_READ_ACTIONS = frozenset({"list", "view", "download"})
+
+_FORBIDDEN_SHIP_SUFFIXES = (".db", ".sqlite", ".sqlite3", ".log", ".pem", ".key")
+_FORBIDDEN_SHIP_DIRS = frozenset({"runtime", "binarios", "datos", "compilaciones"})
 
 
 def _binary_stem(cmd_head: str) -> str:
@@ -175,3 +177,31 @@ def infer_permissions_from_command(command: list[str]) -> dict[str, str]:
         return {"contents": "read"}
 
     return {"contents": "read"}
+
+
+def find_forbidden_git_status_files(porcelain_output: str) -> list[str]:
+    """Detecta archivos locales o sensibles (.db, .log, .env*, .pem, .key, datos/) en `git status --porcelain`."""
+    flagged: list[str] = []
+    for raw_line in (porcelain_output or "").splitlines():
+        if len(raw_line) < 4:
+            continue
+        status_code = raw_line[:2]
+        if status_code == "!!":
+            continue
+        path_part = raw_line[3:].strip()
+        if " -> " in path_part:
+            path_part = path_part.split(" -> ", 1)[1].strip()
+        path_part = path_part.strip('"').replace("\\", "/")
+        if not path_part:
+            continue
+        lower = path_part.lower()
+        basename = lower.rsplit("/", 1)[-1]
+        parts = [p for p in lower.split("/") if p]
+        if (
+            lower.endswith(_FORBIDDEN_SHIP_SUFFIXES)
+            or basename.startswith(".env")
+            or any(seg in _FORBIDDEN_SHIP_DIRS for seg in parts[:-1])
+            or (parts and parts[0] in _FORBIDDEN_SHIP_DIRS)
+        ):
+            flagged.append(path_part)
+    return sorted(set(flagged))

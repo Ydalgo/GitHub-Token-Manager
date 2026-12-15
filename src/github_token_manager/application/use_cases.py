@@ -36,6 +36,7 @@ from github_token_manager.domain.backup_policy import (
 )
 from github_token_manager.domain.github_command import (
     extract_git_workdir,
+    find_forbidden_git_status_files,
     infer_permissions_from_command,
     infer_repo_from_command,
     parse_github_repo_slug,
@@ -1574,3 +1575,41 @@ class SelfUpdateUseCase:
             update_integrations=update_integrations,
         )
         return {"schema": "gtm/v1", "ok": True, "data": res}
+
+
+class ShipUseCase:
+    """Valida que no haya archivos locales/sensibles sin ignorar y realiza push autenticado."""
+
+    def __init__(self, exec_use_case: ExecWithSessionUseCase, status_fn, branch_fn=None) -> None:
+        self._exec_use_case = exec_use_case
+        self._status_fn = status_fn
+        self._branch_fn = branch_fn
+
+    def execute(
+        self,
+        remote: str = "origin",
+        branch: str | None = None,
+        repo_dir: str | None = None,
+        check_only: bool = False,
+        extra_args: list[str] | None = None,
+    ) -> int | dict:
+        porcelain = self._status_fn(repo_dir)
+        forbidden = find_forbidden_git_status_files(porcelain)
+        if forbidden:
+            raise UsageError(
+                "SECURITY_BLOCKED",
+                f"Archivos sensibles o locales sin ignorar en git status: {', '.join(forbidden)}",
+            )
+        if check_only:
+            return {
+                "schema": "gtm/v1",
+                "ok": True,
+                "data": {"clean_for_ship": True, "forbidden_files": []},
+            }
+        target_branch = branch or (self._branch_fn(repo_dir) if self._branch_fn else None)
+        cmd = ["git", "push", remote]
+        if target_branch:
+            cmd.append(target_branch)
+        if extra_args:
+            cmd.extend(extra_args)
+        return self._exec_use_case.execute(cmd, repo_dir=repo_dir)

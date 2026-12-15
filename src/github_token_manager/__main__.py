@@ -31,6 +31,7 @@ from github_token_manager.application.use_cases import (
     RevokeInstallationTokenUseCase,
     SelfUpdateUseCase,
     SetupUseCase,
+    ShipUseCase,
     StartSessionUseCase,
     ToolsStatusUseCase,
     VerifyIntegrityUseCase,
@@ -72,7 +73,9 @@ from github_token_manager.infrastructure.git_local import (
     check_contribution_policy,
     check_git_installation,
     configure_git_identity,
+    get_git_current_branch,
     get_git_remote_url,
+    get_git_status_porcelain,
     install_git_optional,
 )
 from github_token_manager.infrastructure.platform import PlatformSystemInfoProvider
@@ -224,6 +227,16 @@ def main(argv: list[str] | None = None) -> int:
         remote_url_fn=lambda repo_dir=None: get_git_remote_url(repo_dir=repo_dir, git_bin=git_bin),
     )
 
+    exec_uc = ExecWithSessionUseCase(
+        session_store,
+        backup_manager=backup_manager,
+        revoke_fn=app_revoke_uc.execute,
+        config_store=config_store,
+        audit_log=HashChainedAuditLog(info.data_dir, profile=profile),
+        cloud_backup_use_case=cloud_backup_uc,
+        auto_app_use_case=app_token_uc,
+    )
+
     deps: dict = {
         "platform_use_case": PlatformInfoUseCase(system_info_provider),
         "config_store": config_store,
@@ -261,14 +274,11 @@ def main(argv: list[str] | None = None) -> int:
         "session_store": session_store,
         "binding_store": binding_store,
         "git_credential_use_case": GitCredentialUseCase(session_store),
-        "exec_use_case": ExecWithSessionUseCase(
-            session_store,
-            backup_manager=backup_manager,
-            revoke_fn=app_revoke_uc.execute,
-            config_store=config_store,
-            audit_log=HashChainedAuditLog(info.data_dir, profile=profile),
-            cloud_backup_use_case=cloud_backup_uc,
-            auto_app_use_case=app_token_uc,
+        "exec_use_case": exec_uc,
+        "ship_use_case": ShipUseCase(
+            exec_uc,
+            status_fn=lambda repo_dir=None: get_git_status_porcelain(repo_dir=repo_dir, git_bin=git_bin),
+            branch_fn=lambda repo_dir=None: get_git_current_branch(repo_dir=repo_dir, git_bin=git_bin),
         ),
         "audit_log": HashChainedAuditLog(info.data_dir, profile=profile),
         "broker_factory": lambda pem_path, port=0: GtmBrokerServer(

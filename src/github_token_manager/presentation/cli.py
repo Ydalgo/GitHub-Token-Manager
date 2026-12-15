@@ -162,6 +162,13 @@ def build_parser() -> argparse.ArgumentParser:
     p_exec.add_argument("cmd", nargs=argparse.REMAINDER, help="Comando a ejecutar (p. ej. -- git push origin main)")
     p_exec.set_defaults(func=_run_exec)
 
+    p_ship = sub.add_parser("ship", help="Valida que no haya .db/.log/.env sin ignorar y hace git push")
+    p_ship.add_argument("remote", nargs="?", default="origin", help="Remoto destino (por defecto: origin)")
+    p_ship.add_argument("branch", nargs="?", default=None, help="Rama destino (por defecto: rama actual)")
+    p_ship.add_argument("--dir", help="Directorio del repositorio (por defecto: actual)")
+    p_ship.add_argument("--check-only", action="store_true", help="Solo valida git status sin hacer push")
+    p_ship.set_defaults(func=_run_ship)
+
     p_start = sub.add_parser("start", help="Prepara y verifica la sesion completa en GitHub")
     p_start.add_argument("--client-id", help="Client ID de la OAuth App (o GHM_OAUTH_CLIENT_ID)")
     p_start.add_argument("--scope", default="repo workflow", help="Scopes solicitados (por defecto: repo workflow)")
@@ -452,6 +459,18 @@ def _run_exec(args: argparse.Namespace, deps: dict) -> int:
         auto_app=bool(getattr(args, "auto_app", False)),
         permissions=permissions or None,
     )
+
+
+def _run_ship(args: argparse.Namespace, deps: dict) -> int:
+    res = deps["ship_use_case"].execute(
+        remote=getattr(args, "remote", "origin") or "origin",
+        branch=getattr(args, "branch", None),
+        repo_dir=getattr(args, "dir", None),
+        check_only=bool(getattr(args, "check_only", False)),
+    )
+    if isinstance(res, dict):
+        return _emit_json(res)
+    return int(res)
 
 
 def _run_start(args: argparse.Namespace, deps: dict) -> int:

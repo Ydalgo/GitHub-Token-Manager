@@ -9,7 +9,7 @@ Cuando necesites ejecutar `git push`, `git pull`, `git fetch`, `git clone` o `gh
 
 1. **No** pidas tokens al usuario, ni leas archivos de sesión o `.git/config`, ni explores este repositorio.
 2. Ejecuta directamente desde la carpeta del proyecto actual (si `gtm` está en el `PATH`, úsalo directamente; si no, sustituye `<GTM_DIR>` por la ruta donde esté clonado `GitHub-Token-Manager`):
-   - **Con `gtm` en PATH (Windows/Linux):** `gtm exec -- <comando>`
+   - **Con `gtm` en PATH (Windows/Linux):** `gtm exec -- <comando>` (o `gtm ship` para validar que no hay `.db`/`.log`/`.env` sin ignorar y hacer `git push` en un solo paso).
    - **Windows PowerShell (`pwsh`) con ruta absoluta:** `& "<GTM_DIR>\lanzador.cmd" exec -- <comando>`
    - **Windows CMD con ruta absoluta:** `"<GTM_DIR>\lanzador.cmd" exec -- <comando>`
    - **Ubuntu/Linux:** `"<GTM_DIR>/herramientas/ubuntu/lanzador.sh" exec -- <comando>`

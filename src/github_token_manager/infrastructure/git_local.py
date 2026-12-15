@@ -172,3 +172,40 @@ def get_git_remote_url(repo_dir: str | None = None, remote: str = "origin", git_
         return None
     url = proc.stdout.strip()
     return url or None
+
+
+def get_git_status_porcelain(repo_dir: str | None = None, git_bin: str = "git") -> str:
+    """Ejecuta `git status --porcelain` en el repositorio indicado."""
+    cwd = str(Path(repo_dir).resolve()) if repo_dir else os.getcwd()
+    try:
+        proc = subprocess.run(
+            [git_bin, "status", "--porcelain"],
+            cwd=cwd,
+            capture_output=True,
+            text=True,
+            timeout=10,
+        )
+    except (OSError, subprocess.SubprocessError) as exc:
+        raise UsageError("CONFIG_ERROR", f"No se pudo consultar git status ({type(exc).__name__})")
+    if proc.returncode != 0:
+        raise UsageError("CONFIG_ERROR", "El directorio actual no es un repositorio Git válido")
+    return proc.stdout
+
+
+def get_git_current_branch(repo_dir: str | None = None, git_bin: str = "git") -> str | None:
+    """Devuelve el nombre de la rama actual o None si está en HEAD desacoplado."""
+    cwd = str(Path(repo_dir).resolve()) if repo_dir else os.getcwd()
+    try:
+        proc = subprocess.run(
+            [git_bin, "rev-parse", "--abbrev-ref", "HEAD"],
+            cwd=cwd,
+            capture_output=True,
+            text=True,
+            timeout=5,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if proc.returncode != 0:
+        return None
+    branch = proc.stdout.strip()
+    return None if not branch or branch == "HEAD" else branch
