@@ -142,6 +142,29 @@ class LocalGitTest(unittest.TestCase):
         so = subprocess.run(["git", "config", "--local", "format.signoff"], cwd=str(repo), capture_output=True, text=True)
         self.assertEqual(so.stdout.strip(), "true")
 
+    def test_contrib_check_ignora_menciones_negadas_de_cla_y_reporta_fuente(self) -> None:
+        repo_neg = self.dir / "repo_neg"
+        repo_neg.mkdir(parents=True)
+        (repo_neg / "CONTRIBUTING.md").write_text(
+            "Este proyecto usa DCO (Signed-off-by) y no exige CLA.\n"
+            "Does not require a CLA or Contributor License Agreement.\n",
+            encoding="utf-8",
+        )
+        policy_neg = check_contribution_policy(repo_dir=str(repo_neg))
+        self.assertTrue(policy_neg["dco_detected"])
+        self.assertFalse(policy_neg["cla_detected"])
+        self.assertIsNone(policy_neg["cla_source"])
+
+        repo_real = self.dir / "repo_real"
+        repo_real.mkdir(parents=True)
+        (repo_real / "CONTRIBUTING.md").write_text(
+            "Linea 1\nContributors must sign our CLA before merging.\n",
+            encoding="utf-8",
+        )
+        policy_real = check_contribution_policy(repo_dir=str(repo_real))
+        self.assertTrue(policy_real["cla_detected"])
+        self.assertEqual(policy_real["cla_source"], "CONTRIBUTING.md:2")
+
 
 if __name__ == "__main__":
     unittest.main()

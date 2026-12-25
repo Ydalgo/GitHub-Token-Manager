@@ -26,6 +26,21 @@ from github_token_manager.infrastructure.tools import detect_tool, download_and_
 
 _DCO_RE = re.compile(r"\b(developer certificate of origin|signed-off-by|dco)\b", re.IGNORECASE)
 _CLA_RE = re.compile(r"\b(contributor license agreement|cla-assistant|cla)\b", re.IGNORECASE)
+_CLA_NEGATED_RE = re.compile(
+    r"\b("
+    r"sin\s+(un\s+|ning[uú]n\s+)?(cla|contributor license agreement)"
+    r"|no\s+(se\s+)?(exige|requiere|pide|necesita|usa|aplica|hay)\s+(un\s+|ning[uú]n\s+)?(cla|contributor license agreement)"
+    r"|no\s+(cla|contributor license agreement)"
+    r"|ni\s+(cla|contributor license agreement)"
+    r"|en\s+lugar\s+de\s+(un\s+)?(cla|contributor license agreement)"
+    r"|without\s+(a\s+)?(cla|contributor license agreement)"
+    r"|do(?:es)?\s+not\s+require\s+(a\s+)?(cla|contributor license agreement)"
+    r"|don't\s+require\s+(a\s+)?(cla|contributor license agreement)"
+    r"|not\s+(a\s+)?(cla|contributor license agreement)"
+    r"|instead\s+of\s+(a\s+)?(cla|contributor license agreement)"
+    r")\b",
+    re.IGNORECASE,
+)
 
 
 def _run_git(
@@ -137,7 +152,13 @@ def check_contribution_policy(repo_dir: str | None = None, git_bin: str = "git")
     """Detecta requisitos de DCO (`Signed-off-by`) o CLA en un repositorio."""
     root = Path(repo_dir or os.getcwd()).resolve()
     dco_detected = (root / ".github" / "dco.yml").is_file()
+    dco_source: str | None = ".github/dco.yml" if dco_detected else None
     cla_detected = (root / ".github" / "cla.yml").is_file() or (root / ".cla").is_file()
+    cla_source: str | None = (
+        ".github/cla.yml"
+        if (root / ".github" / "cla.yml").is_file()
+        else (".cla" if (root / ".cla").is_file() else None)
+    )
 
     for rel in ("CONTRIBUTING.md", ".github/CONTRIBUTING.md", ".github/PULL_REQUEST_TEMPLATE.md"):
         candidate = root / rel
@@ -146,10 +167,13 @@ def check_contribution_policy(repo_dir: str | None = None, git_bin: str = "git")
                 text = candidate.read_text(encoding="utf-8", errors="ignore")
             except OSError:
                 continue
-            if _DCO_RE.search(text):
-                dco_detected = True
-            if _CLA_RE.search(text):
-                cla_detected = True
+            for lineno, line in enumerate(text.splitlines(), start=1):
+                if not dco_detected and _DCO_RE.search(line):
+                    dco_detected = True
+                    dco_source = f"{rel}:{lineno}"
+                if not cla_detected and _CLA_RE.search(line) and not _CLA_NEGATED_RE.search(line):
+                    cla_detected = True
+                    cla_source = f"{rel}:{lineno}"
 
     signoff_enabled = False
     identity_configured = False
@@ -157,6 +181,7 @@ def check_contribution_policy(repo_dir: str | None = None, git_bin: str = "git")
         log_proc = _run_git(["log", "-n", "5", "--format=%B"], cwd=str(root), git_bin=git_bin, timeout=5)
         if log_proc.returncode == 0 and "signed-off-by:" in log_proc.stdout.lower():
             dco_detected = True
+            dco_source = dco_source or "git-log"
         cfg = _read_git_config_map(cwd=str(root), git_bin=git_bin)
         signoff_enabled = cfg.get("format.signoff", "").lower() == "true"
         identity_configured = bool(cfg.get("user.name") and cfg.get("user.email"))
@@ -167,14 +192,17 @@ def check_contribution_policy(repo_dir: str | None = None, git_bin: str = "git")
     if dco_detected:
         actions.append("Usar 'git commit -s' (Signed-off-by) en los commits")
     if cla_detected:
-        actions.append("El usuario humano debe revisar y firmar el CLA personalmente")
+        loc = f" ({cla_source})" if cla_source else ""
+        actions.append(f"El usuario humano debe revisar y firmar el CLA personalmente{loc}")
     if not actions:
         actions.append("Sin requisitos de DCO/CLA detectados")
 
     return {
         "path": str(root),
         "dco_detected": dco_detected,
+        "dco_source": dco_source,
         "cla_detected": cla_detected,
+        "cla_source": cla_source,
         "signoff_enabled": signoff_enabled,
         "identity_configured": identity_configured,
         "requires_human_cla_signature": cla_detected,

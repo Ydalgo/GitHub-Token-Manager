@@ -267,3 +267,8 @@ credentials/
 # Directorio temporal de las pruebas y de pip
 /tmp_tests/
 /tmp_pip/
+
+# Artefactos locales de ejecucion de NORMA
+.norma/*.db-shm
+.norma/*.db-wal
+.norma/runs.jsonl

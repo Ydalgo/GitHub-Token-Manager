@@ -168,6 +168,10 @@ class ShipUseCase:
             raise UsageError(
                 "SECURITY_BLOCKED",
                 f"Archivos sensibles o locales sin ignorar en git status: {', '.join(forbidden)}",
+                suggestion=(
+                    "Añádelos a .gitignore o exclúyelos del staging; para subir solo código usa "
+                    "'gtm exec -- git add <rutas>' y después 'gtm ship -m \"mensaje\"'."
+                ),
             )
         if check_only:
             return {
@@ -182,9 +186,16 @@ class ShipUseCase:
             if callable(self._contrib_checker):
                 policy = self._contrib_checker(repo_dir)
                 if policy.get("cla_detected"):
+                    cla_src = policy.get("cla_source")
+                    src_txt = f" (detectado en {cla_src})" if cla_src else ""
                     raise UsageError(
                         "SECURITY_BLOCKED",
-                        "Este repositorio exige CLA humano; detén el commit y solicita firma del usuario.",
+                        f"Este repositorio exige CLA humano{src_txt}; se detiene el commit.",
+                        suggestion=(
+                            "Revisa y firma el CLA personalmente (o solicita confirmación en 1 clic con ask_question "
+                            "si ya está cubierto / es tu repo). Si es un falso positivo, aclara la redacción en "
+                            "CONTRIBUTING.md (p. ej. 'No se exige CLA') o usa 'gtm exec -- git commit -s -m \"...\" && gtm exec -- git push'."
+                        ),
                     )
                 use_signoff = bool(policy.get("dco_detected"))
             if callable(self._backup_fn):
@@ -200,7 +211,11 @@ class ShipUseCase:
             commit_cmd.extend(["-m", commit_message])
             c_proc = self._git_runner(commit_cmd, cwd=target_dir, capture_output=True, text=True, timeout=30)
             if int(c_proc.returncode) != 0:
-                raise UsageError("CONFIG_ERROR", (c_proc.stderr or c_proc.stdout or "Fallo git commit").strip()[:240])
+                raise UsageError(
+                    "CONFIG_ERROR",
+                    (c_proc.stderr or c_proc.stdout or "Fallo git commit").strip()[:240],
+                    suggestion="Revisa 'gtm status', la identidad con 'gtm git status' o añade cambios con '--all'.",
+                )
 
         target_branch = branch or (self._branch_fn(repo_dir) if self._branch_fn else None)
         cmd = ["git", "push", remote]
