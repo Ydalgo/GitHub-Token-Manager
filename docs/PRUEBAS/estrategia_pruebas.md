@@ -1,6 +1,6 @@
 # Estrategia de pruebas
 
-> **Estado:** 139 pruebas totales (127 unitarias, 8 de integración y 4 de conformidad). Verificadas en Windows local (nota: las pruebas con servidor HTTP loopback en `127.0.0.1` requieren ejecutarse con `HTTP_PROXY`/`HTTPS_PROXY` vacíos y `NO_PROXY=127.0.0.1,localhost`).
+> **Estado:** 167 pruebas totales (155 unitarias, 8 de integración y 4 de conformidad). Verificadas en Windows local (nota: las pruebas con servidor HTTP loopback en `127.0.0.1` requieren ejecutarse con `HTTP_PROXY`/`HTTPS_PROXY` vacíos y `NO_PROXY=127.0.0.1,localhost`).
 
 ## 1. Objetivos
 
@@ -14,7 +14,7 @@
 
 | Tipo | Ámbito | Estado |
 |---|---|---|
-| Unitaria | Modelos de dominio, casos de uso, CLI, firma JWT, configuración, doctor, whoami, init, device flow, `SessionStore`, `git-credential`, `exec`, `start`, `menu`, F2 completo, perfiles, `bind`, integrador de agentes, herramientas SHA-256, empaquetador, seguridad, respaldo local *append-only* (`ADR-0007`), asistente `setup`/Manifest, nube cifrada E2EE (`ADR-0008` + `ADR-0010`) y custodia `.pem` Niveles 1–3/revocación/anti-prompt-injection (`ADR-0009`) | 93 en verde |
+| Unitaria | Modelos de dominio, casos de uso, CLI, firma JWT, configuración, doctor, whoami, init, device flow, `SessionStore`, `git-credential`, `exec`, `start`, `menu`, F2 completo, perfiles, `bind`, integrador de agentes, herramientas SHA-256, empaquetador, seguridad, respaldo local *append-only* (`ADR-0007`), asistente `setup`/Manifest, nube cifrada E2EE (`ADR-0008` + `ADR-0010`) y custodia `.pem` Niveles 1–3/revocación/anti-prompt-injection (`ADR-0009`) | 155 en verde |
 | Integración | Clientes de la API de GitHub y OAuth device flow contra servidor local simulado | 8 en verde |
 | Seguridad | Ausencia de secretos en registros y mensajes | Parcial: cubierta en payloads y errores de las pruebas existentes |
 | Compatibilidad | Ejecución en Windows y Ubuntu | Verificada en Windows local y en GitHub Actions (`ubuntu-latest` + `windows-latest`) |

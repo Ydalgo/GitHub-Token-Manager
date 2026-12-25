@@ -28,16 +28,34 @@
 
 ---
 
-## Inicio rápido en cualquier proyecto
+## Inicio rápido en cualquier ordenador
 
-1. **Clona o descarga el repositorio** (requiere Python 3.10+; opcionalmente `pip install PyJWT cryptography` si usarás GitHub Apps).
-2. **Inicia el gestor** desde la carpeta del proyecto que quieras o haciendo doble clic:
-   - **Windows:** `.\lanzador.cmd` (menú interactivo) o `.\lanzador.cmd start` (sesión directa).
-   - **Ubuntu:** `./herramientas/ubuntu/lanzador.sh` (menú interactivo) o `./herramientas/ubuntu/lanzador.sh start`.
+Funciona en cualquier equipo Windows o Ubuntu recién clonado, sin rutas fijadas ni credenciales en el repositorio:
+
+1. **Clona la rama `main`:**
+   ```bash
+   git clone https://github.com/Ydalgo/GitHub-Token-Manager.git
+   cd GitHub-Token-Manager
+   ```
+   *(Requiere Python 3.10+. En Windows, si no tienes Python instalado, `lanzador.cmd` descarga automáticamente Python 3.12.10 embebido verificado por SHA-256 en `runtime\python\`. Opcionalmente instala `pip install PyJWT cryptography` si usarás GitHub Apps.)*
+2. **Ejecuta el lanzador desde la carpeta clonada** (o haciendo doble clic en `lanzador.cmd`):
+   - **Windows:**
+     - `.\lanzador.cmd` → abre el asistente web de configuración (`inicio`).
+     - `.\lanzador.cmd menu` → abre el menú interactivo en terminal.
+     - `.\lanzador.cmd start` → inicia sesión OAuth directamente.
+   - **Ubuntu:**
+     - `chmod +x herramientas/ubuntu/lanzador.sh` (solo la primera vez si hiciera falta).
+     - `./herramientas/ubuntu/lanzador.sh` → abre el asistente web de configuración (`inicio`).
+     - `./herramientas/ubuntu/lanzador.sh menu` → abre el menú interactivo en terminal.
+     - `./herramientas/ubuntu/lanzador.sh start` → inicia sesión OAuth directamente.
+   - **Comprobar el entorno:** `.\lanzador.cmd doctor` (o `./herramientas/ubuntu/lanzador.sh doctor`).
    - **Sin pasos previos en GitHub:** no hace falta crear una OAuth App ni tener nada configurado previamente en *Authorized OAuth Apps*; al autorizar el código en el navegador por primera vez, queda listo automáticamente.
 3. **Usa `git` o `gh` en cualquier repositorio** sin guardar tokens en claro:
    - `.\lanzador.cmd exec -- git push`
    - Con perfiles separados por proyecto: `.\lanzador.cmd --profile trabajo exec -- git push`
+4. **Ejecutar la suite de pruebas local (opcional):**
+   - Windows (PowerShell): `$env:PYTHONPATH = "src"; python -m unittest discover -s tests`
+   - Ubuntu: `PYTHONPATH=src python3 -m unittest discover -s tests`
 
 ---
 
@@ -53,7 +71,7 @@ Este proyecto centraliza esas operaciones y ofrece una solución reutilizable, i
 
 ## 2. Funcionalidades
 
-- **Lanzador único y menú interactivo:** acceso directo mediante [lanzador.cmd](lanzador.cmd) en Windows y [lanzador.sh](herramientas/ubuntu/lanzador.sh) en Ubuntu (`menu` interactivo 0–10 o ejecución directa de subcomandos CLI con salida JSON `gtm/v1`).
+- **Lanzador único y asistentes:** acceso directo mediante [lanzador.cmd](lanzador.cmd) en Windows y [lanzador.sh](herramientas/ubuntu/lanzador.sh) en Ubuntu (asistente web `inicio` sin argumentos, menú interactivo con `menu` o subcomandos CLI directos con salida JSON `gtm/v1`).
 - **Sesión OAuth con dispositivo (`start` / `login` / `whoami` / `logout`):** flujo oficial con apertura automática del navegador y persistencia cifrada en Windows (DPAPI) o protegida (`0600`) en POSIX.
 - **Gestión de GitHub Apps (`app verify`, `app installations`):** autenticación mediante JWT RS256 y consulta de instalaciones accesibles.
 - **Tokens temporales de instalación (`app token`, `app revoke`):** creación de tokens de 1 hora acotados a repositorios y permisos concretos, caché cifrada con renovación automática (margen de 5 minutos) y revocación explícita.
@@ -65,7 +83,7 @@ Este proyecto centraliza esas operaciones y ofrece una solución reutilizable, i
 
 ## 3. Funcionamiento general
 
-1. **Inicio rápido:** al ejecutar `lanzador.cmd` (o `lanzador.sh`) sin argumentos se abre el menú interactivo; con argumentos actúa como CLI JSON (`gtm/v1`).
+1. **Inicio rápido:** al ejecutar `lanzador.cmd` (o `lanzador.sh`) sin argumentos se abre el asistente web de configuración (`inicio`); con `menu` se abre el menú interactivo en terminal; con cualquier otro argumento actúa como CLI JSON (`gtm/v1`).
 2. **Sesión de usuario o GitHub App:**
    - Con `start` / `login` se autoriza el dispositivo en GitHub y el token queda cifrado en `%LOCALAPPDATA%\github-token-manager\` (Windows) o `~/.local/share/github-token-manager/` (Ubuntu).
    - Con `app token --installation-id <ID> [--repo ...] [--perm ...] [--save-session]` se obtiene un token temporal acotado y reutilizable mientras siga vigente.

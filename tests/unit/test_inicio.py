@@ -295,9 +295,18 @@ class WebGuideAndInicioTest(unittest.TestCase):
         class _FakeResp:
             def __init__(self, payload: bytes) -> None:
                 self._payload = payload
+                self._pos = 0
 
-            def read(self) -> bytes:
-                return self._payload
+            def read(self, size: int = -1) -> bytes:
+                if self._pos >= len(self._payload):
+                    return b""
+                if size is None or size < 0:
+                    data = self._payload[self._pos:]
+                    self._pos = len(self._payload)
+                    return data
+                data = self._payload[self._pos:self._pos + size]
+                self._pos += len(data)
+                return data
 
             def __enter__(self):
                 return self
