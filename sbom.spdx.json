@@ -1,0 +1,63 @@
+{
+  "spdxVersion": "SPDX-2.3",
+  "dataLicense": "CC0-1.0",
+  "SPDXID": "SPDXRef-DOCUMENT",
+  "name": "github-token-manager-sbom",
+  "documentNamespace": "https://github.com/Ydalgo/GitHub-Token-Manager/spdx/0.3.1",
+  "creationInfo": {
+    "created": "2026-12-25T10:30:00Z",
+    "creators": [
+      "Organization: Ydalgo",
+      "Tool: manual-spdx-generator"
+    ]
+  },
+  "packages": [
+    {
+      "SPDXID": "SPDXRef-Package-github-token-manager",
+      "name": "github-token-manager",
+      "versionInfo": "0.3.1",
+      "downloadLocation": "https://github.com/Ydalgo/GitHub-Token-Manager",
+      "filesAnalyzed": false,
+      "licenseConcluded": "EUPL-1.2 OR AGPL-3.0-or-later",
+      "licenseDeclared": "EUPL-1.2 OR AGPL-3.0-or-later",
+      "copyrightText": "Copyright 2026 Ydalgo"
+    },
+    {
+      "SPDXID": "SPDXRef-Package-PyJWT",
+      "name": "PyJWT",
+      "versionInfo": "optional",
+      "downloadLocation": "https://pypi.org/project/PyJWT/",
+      "filesAnalyzed": false,
+      "licenseConcluded": "MIT",
+      "licenseDeclared": "MIT",
+      "comment": "Dependencia opcional para firma JWT RS256 de GitHub Apps (ADR-0004)."
+    },
+    {
+      "SPDXID": "SPDXRef-Package-cryptography",
+      "name": "cryptography",
+      "versionInfo": "optional",
+      "downloadLocation": "https://pypi.org/project/cryptography/",
+      "filesAnalyzed": false,
+      "licenseConcluded": "Apache-2.0 OR BSD-3-Clause",
+      "licenseDeclared": "Apache-2.0 OR BSD-3-Clause",
+      "comment": "Dependencia opcional para firma RS256 y cifrado E2EE AES-256-GCM (ADR-0004, ADR-0008)."
+    }
+  ],
+  "relationships": [
+    {
+      "spdxElementId": "SPDXRef-DOCUMENT",
+      "relationshipType": "DESCRIBES",
+      "relatedSpdxElement": "SPDXRef-Package-github-token-manager"
+    },
+    {
+      "spdxElementId": "SPDXRef-Package-github-token-manager",
+      "relationshipType": "OPTIONAL_DEPENDENCY_OF",
+      "relatedSpdxElement": "SPDXRef-Package-PyJWT"
+    },
+    {
+      "spdxElementId": "SPDXRef-Package-github-token-manager",
+      "relationshipType": "OPTIONAL_DEPENDENCY_OF",
+      "relatedSpdxElement": "SPDXRef-Package-cryptography"
+    }
+  ]
+}

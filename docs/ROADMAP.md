@@ -25,10 +25,15 @@ Plan de evolución por fases del proyecto. Cada fase usa la plantilla [PLANTILLA
 
 ### Fase 3 — Adopcion del estandar NORMA
 - [x] `norma adoptar` aplicado sobre el proyecto: [PR #1](https://github.com/Ydalgo/GitHub-Token-Manager/pull/1) mergeado el 2026-12-10 (merge commit `c256269` en `main`; SPDX en el codigo, `.gitattributes`/`.editorconfig`/`scripts/verificar_dco.py`/`.norma/config.json`).
-- [ ] Migracion documental a las zonas: documentos obligatorios del estandar (`CHECKLIST`, `GLOSARIO`, `INDICE`, `AREAS`, `SIVP`, `UNIVERSALES/`, `PROCEDIMIENTOS/`, `VERIFICACION/`, `docs/ROADMAP.md`) y arquitectura general en [UNIVERSALES/arquitectura.md](../UNIVERSALES/arquitectura.md).
-- [ ] Activacion del workflow `verificar.yml` (auditoria documental bloqueante; seguridad asesora por falsos positivos del auditor sobre identificadores `token`/`secret`).
+- [x] Migracion documental a las zonas: documentos obligatorios del estandar (`CHECKLIST`, `GLOSARIO`, `INDICE`, `AREAS`, `SIVP`, `UNIVERSALES/`, `PROCEDIMIENTOS/`, `VERIFICACION/`, `docs/ROADMAP.md`) y arquitectura general en [UNIVERSALES/arquitectura.md](../UNIVERSALES/arquitectura.md).
+- [x] Activacion del workflow `verificar.yml` (auditoria documental bloqueante; seguridad asesora por falsos positivos del auditor sobre identificadores `token`/`secret`).
 - [ ] Ejecutar el plan de migracion postcuantica declarado en [UNIVERSALES/criptografia.md](../UNIVERSALES/criptografia.md).
 - [ ] Escaneo de dependencias y vulnerabilidades en el CI (PyJWT, `cryptography`).
+
+### Fase 3.1 — Ciclo de vida global y ahorro de tokens (v0.3.1)
+- [x] Instalacion global no-editable (`gtm.exe`), puntero `config.json["project_root"]`, `setup`/`update`/`doctor`/`uninstall` y autoactualizacion con TTL de 24 h.
+- [x] Alias `gtm status`, errores `argparse` compactos sin volcado de `usage:`, metricas locales (`gtm stats`) y deteccion afinada de CLA con sugerencias accionables.
+- [x] Version de referencia: **0.3.1 (2026-12-25)** en [CHANGELOG.md](../CHANGELOG.md).
 
 ### Fase 4 — Portabilidad y runtime
 - [ ] Runtime embebido de CPython (pendiente segun [PRUEBAS/estrategia_pruebas.md](PRUEBAS/estrategia_pruebas.md); ADR-0002).
@@ -41,7 +46,7 @@ Plan de evolución por fases del proyecto. Cada fase usa la plantilla [PLANTILLA
 
 ## 3. Estado actual
 
-La Fase 2 esta completada y la Fase 3 esta en curso: el PR #1 de adopcion NORMA esta mergeado en `main` (2026-12-10) y la migracion documental a las zonas con activacion de `verificar.yml` es el siguiente entregable. La suite de 106 pruebas esta en verde en local y en el CI multiplataforma.
+La Fase 2 y la Fase 3.1 (v0.3.1, 2026-12-25) estan completadas y reflejadas en [CHANGELOG.md](../CHANGELOG.md): `gtm` se instala de forma global no-editable con ciclo de vida unificado, metricas locales (`gtm stats`), alias `gtm status` y errores compactos. La migracion postcuantica y el escaneo de dependencias en CI siguen en hoja de ruta.
 
 ## 4. Documentos relacionados
 
