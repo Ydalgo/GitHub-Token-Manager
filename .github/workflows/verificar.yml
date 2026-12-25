@@ -35,7 +35,8 @@ jobs:
           python-version: "3.12"
 
       - name: Instalar norma
-        run: python -m pip install "git+https://github.com/Ydalgo/Norma.git#subdirectory=NORMA"
+        # Commit fijado para reproducibilidad (HEAD verificado el 2026-12-25)
+        run: python -m pip install "git+https://github.com/Ydalgo/Norma.git@f18f207543b444b895f9d12b95f4a9f6e1c3b6bb#subdirectory=NORMA"
 
       - name: Auditar documentacion
         run: norma --modo vibecoding auditar documentacion --repo .
