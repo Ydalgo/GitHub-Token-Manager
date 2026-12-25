@@ -223,4 +223,36 @@ class ShipUseCase:
             cmd.append(target_branch)
         if extra_args:
             cmd.extend(extra_args)
+        perms: dict[str, str] | None = None
+        if self._outgoing_touches_workflows(remote, target_branch, target_dir):
+            perms = {"contents": "write", "workflows": "write"}
+        if perms is not None:
+            return self._exec_use_case.execute(cmd, repo_dir=repo_dir, auto_app=True, permissions=perms)
         return self._exec_use_case.execute(cmd, repo_dir=repo_dir)
+
+    def _outgoing_touches_workflows(self, remote: str, branch: str | None, repo_dir: str | None) -> bool:
+        """Comprueba si los commits por subir modifican archivos en `.github/workflows/`."""
+        diff_args = (
+            [self._git_bin, "diff", "--name-only", f"{remote}/{branch}..HEAD"]
+            if branch
+            else [self._git_bin, "show", "--name-only", "--pretty=format:", "HEAD"]
+        )
+        try:
+            proc = self._git_runner(diff_args, cwd=repo_dir, capture_output=True, text=True, timeout=15)
+            if int(proc.returncode) != 0 and branch:
+                proc = self._git_runner(
+                    [self._git_bin, "show", "--name-only", "--pretty=format:", "HEAD"],
+                    cwd=repo_dir,
+                    capture_output=True,
+                    text=True,
+                    timeout=15,
+                )
+            if int(proc.returncode) != 0:
+                return False
+            for line in (proc.stdout or "").splitlines():
+                norm = line.strip().replace("\\", "/").lower()
+                if norm.startswith(".github/workflows/"):
+                    return True
+        except (OSError, subprocess.SubprocessError):
+            return False
+        return False

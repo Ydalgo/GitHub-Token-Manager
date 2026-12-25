@@ -176,6 +176,51 @@ class EcosistemaV1Test(unittest.TestCase):
         with patch.dict(os.environ, {"GT_TOOLS_DIR": "/tmp/custom-ydalgo-tools"}):
             self.assertEqual(dependencias.default_tools_dir(), Path("/tmp/custom-ydalgo-tools"))
 
+    def test_ship_solicita_workflows_write_si_toca_workflows(self) -> None:
+        from github_token_manager.application.ecosystem_use_cases import ShipUseCase
+
+        exec_uc = MagicMock()
+        exec_uc.execute.return_value = 0
+
+        def fake_git(cmd, **kwargs):
+            del kwargs
+            if "diff" in cmd:
+                return SimpleNamespace(returncode=0, stdout=".github/workflows/ci.yml\nREADME.md\n", stderr="")
+            return SimpleNamespace(returncode=0, stdout="", stderr="")
+
+        ship = ShipUseCase(
+            exec_uc,
+            status_fn=lambda _d: "",
+            branch_fn=lambda _d: "main",
+            git_runner=fake_git,
+        )
+        rc = ship.execute(remote="origin", branch="main")
+        self.assertEqual(rc, 0)
+        exec_uc.execute.assert_called_once_with(
+            ["git", "push", "origin", "main"],
+            repo_dir=None,
+            auto_app=True,
+            permissions={"contents": "write", "workflows": "write"},
+        )
+
+        exec_uc.reset_mock()
+
+        def fake_git_normal(cmd, **kwargs):
+            del kwargs
+            if "diff" in cmd:
+                return SimpleNamespace(returncode=0, stdout="src/app.py\nREADME.md\n", stderr="")
+            return SimpleNamespace(returncode=0, stdout="", stderr="")
+
+        ship_normal = ShipUseCase(
+            exec_uc,
+            status_fn=lambda _d: "",
+            branch_fn=lambda _d: "main",
+            git_runner=fake_git_normal,
+        )
+        rc2 = ship_normal.execute(remote="origin", branch="main")
+        self.assertEqual(rc2, 0)
+        exec_uc.execute.assert_called_once_with(["git", "push", "origin", "main"], repo_dir=None)
+
 
 if __name__ == "__main__":
     unittest.main()
