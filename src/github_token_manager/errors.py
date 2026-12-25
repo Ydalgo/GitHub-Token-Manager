@@ -31,18 +31,20 @@ class AppError(Exception):
 
     exit_code: int
     code: str
+    suggestion: str | None
 
-    def __init__(self, code: str, message: str, exit_code: int) -> None:
+    def __init__(self, code: str, message: str, exit_code: int, suggestion: str | None = None) -> None:
         super().__init__(message)
         self.code = code
         self.exit_code = exit_code
+        self.suggestion = suggestion
 
 
 class UsageError(AppError):
     """Argumentos inválidos o configuración ausente o ilegible."""
 
-    def __init__(self, code: str, message: str) -> None:
-        super().__init__(code, message, EXIT_USAGE_OR_CONFIG)
+    def __init__(self, code: str, message: str, suggestion: str | None = None) -> None:
+        super().__init__(code, message, EXIT_USAGE_OR_CONFIG, suggestion=suggestion)
 
 
 class InternalError(AppError):

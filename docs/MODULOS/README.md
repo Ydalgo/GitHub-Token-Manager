@@ -10,7 +10,7 @@ Implementadas las fases F0, F1, sesión OAuth (ADR-0005), almacenamiento seguro 
 
 | Ruta | Responsabilidad | Estado |
 |---|---|---|
-| `dependencias.py` | Registro canonico de constantes, overrides `GTM_*`, URLs oficiales, timeouts, artefactos de runtime portable (SHA-256) y metadatos de herramientas externas | Implementado |
+| `dependencias.py` | Registro canonico de constantes, overrides `GTM_*`/`GT_*`, `REPOS_ECOSISTEMA` (`ECOSISTEMA_V1`), URLs oficiales, timeouts, artefactos de runtime portable (SHA-256) y metadatos de herramientas externas | Implementado |
 | `domain/models.py` | Modelos puros (`SystemInfo`) | Implementado |
 | `errors.py` | Errores tipados y códigos de salida 0-8 | Implementado |
 | `application/ports.py` | Puertos abstractos (`SystemInfoProvider`, `SessionStore`, `InstallationTokenCache`, `GitHubApiClient`, `OAuthDeviceFlow`) | Implementado |

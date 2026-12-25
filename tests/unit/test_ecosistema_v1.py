@@ -1,0 +1,180 @@
+# SPDX-FileCopyrightText: 2026 Ydalgo
+# SPDX-License-Identifier: AGPL-3.0-or-later OR EUPL-1.2
+"""Pruebas unitarias de cumplimiento de ECOSISTEMA_V1 en gtm (0.3.0)."""
+
+from __future__ import annotations
+
+import io
+import json
+import os
+import tempfile
+import unittest
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import MagicMock, patch
+
+from github_token_manager import __version__, dependencias
+from github_token_manager.errors import UsageError
+from github_token_manager.infrastructure.updater import get_version_info, run_self_update
+from github_token_manager.presentation.cli import run
+
+
+class EcosistemaV1Test(unittest.TestCase):
+    def test_version_es_0_3_0_y_registro_ecosistema_tiene_tres_pilares(self) -> None:
+        self.assertEqual(__version__, "0.3.0")
+        for slug in ("gt", "gtm", "norma"):
+            self.assertIn(slug, dependencias.REPOS_ECOSISTEMA)
+            self.assertTrue(dependencias.REPOS_ECOSISTEMA[slug]["repo_url"].startswith("https://"))
+
+    def test_compact_serializa_en_una_sola_linea(self) -> None:
+        out = io.StringIO()
+        err = io.StringIO()
+        platform_uc = MagicMock()
+        platform_uc.execute.return_value = {
+            "schema": "gtm/v1",
+            "ok": True,
+            "data": {"os": "Windows", "python_version": "3.12.10"},
+        }
+        code = run(["--compact", "platform"], deps={"stdout": out, "stderr": err, "platform_use_case": platform_uc})
+        self.assertEqual(code, 0)
+        raw = out.getvalue().strip()
+        self.assertEqual(len(raw.splitlines()), 1)
+        self.assertEqual(json.loads(raw)["ok"], True)
+        self.assertNotIn(": ", raw)
+
+    def test_errors_to_stdout_y_sugerencia_en_error_json(self) -> None:
+        out = io.StringIO()
+        err = io.StringIO()
+        platform_uc = MagicMock()
+        platform_uc.execute.side_effect = UsageError("CONFIG_ERROR", "Falta config")
+
+        code = run(
+            ["--compact", "--errors-to-stdout", "platform"],
+            deps={"stdout": out, "stderr": err, "platform_use_case": platform_uc},
+        )
+        self.assertEqual(code, 1)
+        self.assertEqual(err.getvalue(), "")
+        raw = out.getvalue().strip()
+        self.assertEqual(len(raw.splitlines()), 1)
+        parsed = json.loads(raw)
+        self.assertFalse(parsed["ok"])
+        self.assertEqual(parsed["error"]["code"], "CONFIG_ERROR")
+        self.assertIn("sugerencia", parsed["error"])
+
+    def test_doctor_incluye_pilares_y_recomendacion_si_faltan(self) -> None:
+        out = io.StringIO()
+        err = io.StringIO()
+        doctor_uc = MagicMock()
+        doctor_uc.execute.return_value = {
+            "schema": "gtm/v1",
+            "ok": True,
+            "data": {"checks": []},
+        }
+        with patch("github_token_manager.dependencias.shutil.which", return_value=None):
+            code = run(["doctor"], deps={"stdout": out, "stderr": err, "doctor_use_case": doctor_uc})
+        self.assertEqual(code, 0)
+        parsed = json.loads(out.getvalue())
+        eco = parsed["data"]["ecosystem"]
+        self.assertIn("gt", eco)
+        self.assertIn("norma", eco)
+        self.assertFalse(eco["gt"]["instalada"])
+        self.assertFalse(eco["norma"]["instalada"])
+        self.assertTrue(any("gtm update --install-missing" in r for r in parsed["data"]["recomendaciones"]))
+
+    def test_version_info_incluye_python_plataforma_y_ecosistema(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            with patch("github_token_manager.dependencias.shutil.which", side_effect=lambda b: f"/bin/{b}" if b == "norma" else None):
+                info = get_version_info(Path(tmp))
+        self.assertEqual(info["version"], __version__)
+        self.assertIn("python_version", info)
+        self.assertIn("platform", info)
+        self.assertFalse(info["ecosystem"]["gt"]["instalada"])
+        self.assertTrue(info["ecosystem"]["norma"]["instalada"])
+
+    def test_update_check_solo_lectura_reporta_ecosistema(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            proj = Path(tmp)
+            with patch("github_token_manager.infrastructure.updater.detect_agent_targets", return_value=[]):
+                with patch("github_token_manager.dependencias.shutil.which", return_value=None):
+                    with patch("github_token_manager.infrastructure.updater._platform.system", return_value="Windows"):
+                        with patch("github_token_manager.infrastructure.updater.subprocess.run") as mock_run:
+                            res = run_self_update(proj, check_only=True, pull=False, install_missing=True)
+            mock_run.assert_not_called()
+            self.assertTrue(res["check_only"])
+            self.assertIn("gt", res["ecosystem"])
+            self.assertIn("norma", res["ecosystem"])
+
+    def test_update_install_missing_clona_e_instala_mockeado(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            proj = Path(tmp) / "gtm"
+            proj.mkdir()
+            tools_dir = Path(tmp) / "tools"
+            calls: list[list[str]] = []
+
+            def fake_run(cmd, **kwargs):
+                calls.append(list(cmd))
+                return SimpleNamespace(returncode=0, stdout="ok", stderr="")
+
+            which_state = {"gt": None, "norma": "/bin/norma"}
+
+            def fake_which(name: str):
+                if name == "gt" and any("pip" in c for c in calls):
+                    return "/bin/gt"
+                return which_state.get(name)
+
+            with patch("github_token_manager.infrastructure.updater.detect_agent_targets", return_value=[]):
+                with patch("github_token_manager.infrastructure.updater.ensure_windows_path_shim", return_value={"skipped": True}):
+                    with patch("github_token_manager.dependencias.shutil.which", side_effect=fake_which):
+                        with patch("github_token_manager.infrastructure.updater.shutil.which", side_effect=fake_which):
+                            with patch("github_token_manager.infrastructure.updater.subprocess.run", side_effect=fake_run):
+                                res = run_self_update(
+                                    proj,
+                                    check_only=False,
+                                    pull=False,
+                                    update_path=False,
+                                    update_integrations=False,
+                                    install_missing=True,
+                                    tools_dir=tools_dir,
+                                )
+
+            self.assertEqual(res["ecosystem"]["gt"]["action"], "installed")
+            self.assertTrue(res["ecosystem"]["gt"]["instalada"])
+            self.assertEqual(res["ecosystem"]["norma"]["action"], "none")
+            self.assertTrue(any("clone" in c for c in calls))
+            self.assertTrue(any("pip" in c for c in calls))
+
+    def test_update_sync_ecosystem_actualiza_pilar_existente(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            proj = Path(tmp) / "gtm"
+            proj.mkdir()
+            tools_dir = Path(tmp) / "tools"
+            (tools_dir / "Norma" / ".git").mkdir(parents=True)
+            calls: list[list[str]] = []
+
+            def fake_run(cmd, **kwargs):
+                calls.append(list(cmd))
+                return SimpleNamespace(returncode=0, stdout="Already up to date.", stderr="")
+
+            with patch("github_token_manager.infrastructure.updater.detect_agent_targets", return_value=[]):
+                with patch("github_token_manager.dependencias.shutil.which", side_effect=lambda n: f"/bin/{n}"):
+                    with patch("github_token_manager.infrastructure.updater.subprocess.run", side_effect=fake_run):
+                        res = run_self_update(
+                            proj,
+                            check_only=False,
+                            pull=False,
+                            update_path=False,
+                            update_integrations=False,
+                            sync_ecosystem=True,
+                            tools_dir=tools_dir,
+                        )
+
+            self.assertEqual(res["ecosystem"]["norma"]["action"], "synced")
+            self.assertTrue(any("pull" in c and "--ff-only" in c for c in calls))
+
+    def test_gt_tools_dir_override(self) -> None:
+        with patch.dict(os.environ, {"GT_TOOLS_DIR": "/tmp/custom-ydalgo-tools"}):
+            self.assertEqual(dependencias.default_tools_dir(), Path("/tmp/custom-ydalgo-tools"))
+
+
+if __name__ == "__main__":
+    unittest.main()

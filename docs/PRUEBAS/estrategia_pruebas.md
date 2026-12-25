@@ -1,6 +1,6 @@
 # Estrategia de pruebas
 
-> **Estado:** 130 pruebas totales (118 unitarias, 8 de integración y 4 de conformidad). Verificadas en Windows local (nota: las pruebas con servidor HTTP loopback en `127.0.0.1` requieren ejecutarse con `HTTP_PROXY`/`HTTPS_PROXY` vacíos y `NO_PROXY=127.0.0.1,localhost`).
+> **Estado:** 139 pruebas totales (127 unitarias, 8 de integración y 4 de conformidad). Verificadas en Windows local (nota: las pruebas con servidor HTTP loopback en `127.0.0.1` requieren ejecutarse con `HTTP_PROXY`/`HTTPS_PROXY` vacíos y `NO_PROXY=127.0.0.1,localhost`).
 
 ## 1. Objetivos
 
@@ -90,6 +90,7 @@ Nota: la instalación editable (`python -m pip install -e .`) falló en este ent
 | 2026-12-04 | Windows, Python 3.12.10 embebido (`runtime/python/`) | `preparar_runtime.py` + `empaquetar.py` + `lanzador.cmd tools status` desde ZIP extraído | Verificado SHA-256 (`4acbed6d...`) y arranque autónomo con `runtime/python/python.exe` |
 | 2026-12-19 | Windows, Python 3.12.10 | `$env:PYTHONPATH="src"; $env:NO_PROXY="127.0.0.1,localhost"; python -m unittest discover -s tests -v` | 121 pruebas OK (109 unitarias, 8 integración, 4 conformidad); incluye `tests/unit/test_inicio.py` |
 | 2026-12-25 | Windows, Python 3.12.10 | `$env:PYTHONPATH="src"; $env:HTTP_PROXY=""; $env:HTTPS_PROXY=""; $env:NO_PROXY="127.0.0.1,localhost"; python -m unittest discover -s tests` | 130 pruebas totales (118 unitarias, 8 integración, 4 conformidad): 129 OK en la corrida completa y `test_inicio` 5/5 OK tras corregir drenaje del cuerpo antes de responder 403 CSRF |
+| 2026-12-25 | Windows, Python 3.12.10 | `$env:PYTHONPATH="src"; $env:HTTP_PROXY=""; $env:HTTPS_PROXY=""; $env:NO_PROXY="127.0.0.1,localhost"; python -m unittest discover -s tests` | 139 pruebas OK en 35.093s (127 unitarias, 8 integración, 4 conformidad); incluye `tests/unit/test_ecosistema_v1.py` (`gtm` `0.3.0`) |
 
 Interpretación: F0 y F1 (más diagnóstico) están en verde con datos simulados o claves de prueba. `doctor --network` contacta con la API real de GitHub; con la clave de prueba obtiene un 404 esperado porque no corresponde a ninguna app real, pero confirma que la conexión funciona.
 

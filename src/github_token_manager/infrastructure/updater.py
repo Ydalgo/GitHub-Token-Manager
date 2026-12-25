@@ -5,10 +5,14 @@
 from __future__ import annotations
 
 import os
+import platform as _platform
+import shutil
 import subprocess
+import sys
 from pathlib import Path
 
 from github_token_manager import __version__
+from github_token_manager.dependencias import default_tools_dir, detect_ecosystem_pillars
 from github_token_manager.infrastructure.agent_integrator import (
     detect_agent_targets,
     install_agent_integration,
@@ -30,7 +34,7 @@ def _git_output(args: list[str], cwd: Path, git_bin: str = "git") -> tuple[int, 
 
 
 def get_version_info(project_root: Path, git_bin: str = "git") -> dict:
-    """Devuelve la versión del paquete, commit local y versión formateada."""
+    """Devuelve la versión del paquete, commit local, entorno y pilares hermanos."""
     commit: str | None = None
     if (project_root / ".git").exists():
         rc, out, _ = _git_output(["rev-parse", "--short", "HEAD"], project_root, git_bin=git_bin)
@@ -42,6 +46,9 @@ def get_version_info(project_root: Path, git_bin: str = "git") -> dict:
         "git_commit": commit,
         "display_version": display,
         "project_root": str(project_root),
+        "python_version": _platform.python_version(),
+        "platform": _platform.system(),
+        "ecosystem": detect_ecosystem_pillars(),
     }
 
 
@@ -91,16 +98,84 @@ def ensure_windows_path_shim(project_root: Path) -> dict:
     }
 
 
+def _manage_ecosystem_pillar(
+    slug: str,
+    info: dict,
+    tools_dir: Path,
+    install_missing: bool = False,
+    sync_ecosystem: bool = False,
+    git_bin: str = "git",
+) -> dict:
+    """Instala o sincroniza un pilar hermano del ecosistema (gt, norma)."""
+    entry = dict(info)
+    target_dir = tools_dir / str(info["dir_nombre"])
+    entry["target_dir"] = str(target_dir)
+
+    if not info.get("instalada"):
+        if not install_missing:
+            entry["action"] = "none"
+            return entry
+        try:
+            tools_dir.mkdir(parents=True, exist_ok=True)
+        except OSError as exc:
+            entry["action"] = "error"
+            entry["error"] = f"No se pudo crear tools_dir: {type(exc).__name__}"
+            return entry
+        if not (target_dir / ".git").exists():
+            rc_clone, out_clone, err_clone = _git_output(
+                ["clone", str(info["repo_url"]), str(target_dir)],
+                tools_dir,
+                git_bin=git_bin,
+            )
+            if rc_clone != 0:
+                entry["action"] = "error"
+                entry["error"] = err_clone or out_clone or "Fallo git clone"
+                return entry
+        try:
+            proc = subprocess.run(
+                [sys.executable, "-m", "pip", "install", "-e", str(target_dir)],
+                capture_output=True,
+                text=True,
+                timeout=180,
+            )
+            if proc.returncode != 0:
+                entry["action"] = "error"
+                entry["error"] = (proc.stderr or proc.stdout or "Fallo pip install -e").strip()[:300]
+                return entry
+        except (OSError, subprocess.SubprocessError) as exc:
+            entry["action"] = "error"
+            entry["error"] = str(exc)
+            return entry
+        new_bin = shutil.which(str(info["bin"]))
+        entry["action"] = "installed"
+        entry["instalada"] = bool(new_bin)
+        entry["ruta_bin"] = new_bin
+        entry["estado"] = "instalada" if new_bin else "instalada_pendiente_path"
+        return entry
+
+    if sync_ecosystem and (target_dir / ".git").exists():
+        rc_pull, out_pull, err_pull = _git_output(["pull", "--ff-only"], target_dir, git_bin=git_bin)
+        entry["action"] = "synced" if rc_pull == 0 else "sync_error"
+        entry["sync_output"] = out_pull or err_pull
+        return entry
+
+    entry["action"] = "none"
+    return entry
+
+
 def run_self_update(
     project_root: Path,
     check_only: bool = False,
     pull: bool = True,
     update_path: bool = True,
     update_integrations: bool = True,
+    install_missing: bool = False,
+    sync_ecosystem: bool = False,
+    tools_dir: str | Path | None = None,
     home: Path | None = None,
     git_bin: str = "git",
 ) -> dict:
-    """Comprueba o ejecuta la actualización de código, PATH y extensiones de agentes."""
+    """Comprueba o ejecuta la actualización de código, PATH, extensiones y pilares del ecosistema."""
     before = get_version_info(project_root, git_bin=git_bin)
     git_info: dict = {"skipped": not pull}
 
@@ -142,6 +217,22 @@ def run_self_update(
             res = install_agent_integration(item["agent"], project_root, home=home)
             integrations_out.append(res)
 
+    resolved_tools_dir = Path(tools_dir).expanduser() if tools_dir else default_tools_dir()
+    pillars_raw = detect_ecosystem_pillars()
+    ecosystem_out: dict[str, dict] = {}
+    for slug, pinfo in pillars_raw.items():
+        if check_only:
+            ecosystem_out[slug] = dict(pinfo)
+        else:
+            ecosystem_out[slug] = _manage_ecosystem_pillar(
+                slug,
+                pinfo,
+                tools_dir=resolved_tools_dir,
+                install_missing=install_missing,
+                sync_ecosystem=sync_ecosystem,
+                git_bin=git_bin,
+            )
+
     outdated = [t["agent"] for t in installed_targets if not t.get("up_to_date")]
     return {
         "check_only": check_only,
@@ -152,6 +243,8 @@ def run_self_update(
         "commit_changed": before["git_commit"] != after["git_commit"],
         "git_pull": git_info,
         "path_shim": path_info,
+        "tools_dir": str(resolved_tools_dir),
+        "ecosystem": ecosystem_out,
         "integrations": integrations_out,
         "outdated_integrations_before": outdated,
     }

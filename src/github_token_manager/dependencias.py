@@ -18,7 +18,9 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import shutil
 from dataclasses import asdict, dataclass
+from pathlib import Path
 from typing import Any
 
 
@@ -27,8 +29,65 @@ from typing import Any
 # ---------------------------------------------------------------------------
 APP_NAME: str = "GitHub Token Manager"
 APP_DIR_NAME: str = "github-token-manager"
-APP_VERSION: str = "0.2.0"
+APP_VERSION: str = "0.3.0"
 USER_AGENT: str = f"{APP_DIR_NAME}/{APP_VERSION}"
+
+# ---------------------------------------------------------------------------
+# Registro canonico del ecosistema (ECOSISTEMA_V1)
+# ---------------------------------------------------------------------------
+REPOS_ECOSISTEMA: dict[str, dict[str, str]] = {
+    "gt": {
+        "bin": "gt",
+        "dir_nombre": "Guarda-Tokens",
+        "repo_url": os.environ.get("GT_REPO_GT", "https://github.com/Ydalgo/Guarda-Tokens.git"),
+        "env_override": "GT_REPO_GT",
+        "descripcion": "Ahorro de tokens, auditoria SQLite, cache ETag y jobs no bloqueantes",
+    },
+    "gtm": {
+        "bin": "gtm",
+        "dir_nombre": "GitHub-Token-Manager",
+        "repo_url": os.environ.get("GT_REPO_GTM", "https://github.com/Ydalgo/GitHub-Token-Manager.git"),
+        "env_override": "GT_REPO_GTM",
+        "descripcion": "Autenticacion GitHub, tokens temporales, Git/GitHub seguro y broker",
+    },
+    "norma": {
+        "bin": "norma",
+        "dir_nombre": "Norma",
+        "repo_url": os.environ.get("GT_REPO_NORMA", "https://github.com/Ydalgo/Norma.git"),
+        "env_override": "GT_REPO_NORMA",
+        "descripcion": "Gobernanza documental, estado, verificacion, auditoria y roadmap",
+    },
+}
+
+
+def default_tools_dir() -> Path:
+    """Devuelve la carpeta base para instalar pilares faltantes (GT_TOOLS_DIR)."""
+    raw = os.environ.get("GT_TOOLS_DIR", "").strip()
+    if raw:
+        return Path(raw).expanduser()
+    return Path.home() / ".local" / "share" / "ydalgo-tools"
+
+
+def detect_ecosystem_pillars(exclude: str = "gtm") -> dict[str, dict[str, Any]]:
+    """Comprueba disponibilidad en PATH de los pilares hermanos del ecosistema."""
+    result: dict[str, dict[str, Any]] = {}
+    for slug, meta in REPOS_ECOSISTEMA.items():
+        if slug == exclude:
+            continue
+        bin_path: str | None = None
+        try:
+            bin_path = shutil.which(meta["bin"])
+        except OSError:
+            bin_path = None
+        result[slug] = {
+            "bin": meta["bin"],
+            "instalada": bool(bin_path),
+            "ruta_bin": bin_path,
+            "dir_nombre": meta["dir_nombre"],
+            "repo_url": os.environ.get(meta["env_override"], meta["repo_url"]),
+            "estado": "instalada" if bin_path else "no_instalada",
+        }
+    return result
 
 # ---------------------------------------------------------------------------
 # URLs oficiales (con soporte de overrides por variable de entorno)
@@ -185,6 +244,11 @@ def as_dict() -> dict[str, Any]:
         "runtime_artifacts": {k: asdict(v) for k, v in PYTHON_PORTABLE_ARTIFACTS.items()},
         "python_packages": [asdict(p) for p in PYTHON_PACKAGES],
         "external_tools": [asdict(t) for t in EXTERNAL_TOOLS],
+        "ecosistema": {
+            "tools_dir_default": str(default_tools_dir()),
+            "repos": REPOS_ECOSISTEMA,
+            "pilares_hermanos": detect_ecosystem_pillars(),
+        },
     }
 
 

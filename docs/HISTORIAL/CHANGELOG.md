@@ -2,6 +2,15 @@
 
 Registro cronológico inverso de los cambios relevantes del proyecto. El resumen de cambios se mantiene en el [CHANGELOG.md](../../CHANGELOG.md) de la raíz.
 
+## 2026-12-25 — Adopcion de `ECOSISTEMA_V1` (`gtm` `0.3.0`)
+
+| Área | Cambio | Estado |
+|---|---|---|
+| Registro del ecosistema (`dependencias.py`) | Version subida a `0.3.0`; añadido `REPOS_ECOSISTEMA` (`gt`, `gtm`, `norma`) con overrides `GT_REPO_GT`, `GT_REPO_GTM`, `GT_REPO_NORMA`, `default_tools_dir()` (`GT_TOOLS_DIR`) y `detect_ecosystem_pillars()` | Implementado |
+| CLI y contrato (`presentation/cli.py`, `errors.py`) | Reconfiguracion UTF-8 en `stdout`/`stderr` al iniciar; flags globales `--compact` (JSON en 1 linea), `--envelope` (compatibilidad) y `--errors-to-stdout` (paridad con `gt` y `norma`); campo `sugerencia` en `_emit_error` (desde `AppError.suggestion` o mapa por codigo); `gtm doctor` reporta `ecosystem` (`gt`, `norma`) y `recomendaciones` | Implementado |
+| Autoactualizador (`updater.py`, `use_cases.py`) | `get_version_info()` informa `python_version`, `platform` y `ecosystem`; `gtm update` incorpora `--install-missing`, `--sync-ecosystem` y `--tools-dir` manteniendo `--check` en solo lectura | Implementado |
+| Pruebas | Añadido `tests/unit/test_ecosistema_v1.py` (9 pruebas aisladas sin red real) | En verde |
+
 ## 2026-12-25 — Saneamiento DRY, registro canonico `dependencias.py` y separacion de CSS/JS/HTML
 
 | Área | Cambio | Estado |

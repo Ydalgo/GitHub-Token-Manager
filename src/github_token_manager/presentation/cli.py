@@ -16,6 +16,7 @@ from pathlib import Path
 
 from github_token_manager import __version__
 from github_token_manager.application.use_cases import PlatformInfoUseCase
+from github_token_manager.dependencias import detect_ecosystem_pillars
 from github_token_manager.domain.github_command import resolve_permission_preset
 from github_token_manager.errors import (
     AppError,
@@ -28,25 +29,58 @@ from github_token_manager.errors import (
 
 PROG = "gtm"
 
-# Streams de salida. Por defecto las salidas del proceso; `run()` los
-# sustituye con los que llegan en `deps` para poder probar sin
-# redirecciones globales.
+# Streams de salida y modo de serializacion. Por defecto las salidas del
+# proceso; `run()` los sustituye con los que llegan en `deps` para poder
+# probar sin redirecciones globales.
 _STDOUT = sys.stdout
 _STDERR = sys.stderr
+_COMPACT = False
+_ERRORS_TO_STDOUT = False
+
+_DEFAULT_ERROR_SUGGESTIONS: dict[str, str] = {
+    "INVALID_ARGUMENT": "Revisa los flags y argumentos con 'gtm --help' o 'gtm <subcomando> --help'.",
+    "CONFIG_ERROR": "Ejecuta 'gtm doctor' o 'gtm inicio' para revisar la configuracion.",
+    "AUTH_FAILED": "Verifica tu GitHub App o inicia sesion con 'gtm start'.",
+    "NETWORK_ERROR": "Comprueba la conexion a GitHub o el acceso de red fuera del sandbox.",
+    "FORBIDDEN": "Solicita permisos minimos adecuados (ej. --write / --pr) o revisa la instalacion de la App.",
+    "SECURITY_BLOCKED": "Revisa los archivos señalados en 'git status' antes de continuar.",
+}
+
+
+def _configure_utf8_streams() -> None:
+    """Fuerza UTF-8 en stdout/stderr para evitar UnicodeEncodeError en Windows cp1252."""
+    for stream in (sys.stdout, sys.stderr):
+        reconf = getattr(stream, "reconfigure", None)
+        if callable(reconf):
+            try:
+                reconf(encoding="utf-8", errors="replace")
+            except (OSError, ValueError):
+                pass
+
+
+def _dump_json(payload: dict) -> str:
+    if _COMPACT:
+        return json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
+    return json.dumps(payload, ensure_ascii=False, indent=2)
 
 
 def _emit_json(payload: dict) -> int:
-    print(json.dumps(payload, ensure_ascii=False, indent=2), file=_STDOUT)
+    print(_dump_json(payload), file=_STDOUT)
     return 0
 
 
 def _emit_error(exc: AppError) -> int:
+    err_obj: dict[str, str] = {"code": exc.code, "message": str(exc)}
+    suggestion = exc.suggestion or _DEFAULT_ERROR_SUGGESTIONS.get(exc.code)
+    if suggestion:
+        err_obj["sugerencia"] = suggestion
     payload = {
         "schema": "gtm/v1",
         "ok": False,
-        "error": {"code": exc.code, "message": str(exc)},
+        "error": err_obj,
     }
-    print(json.dumps(payload, ensure_ascii=False, indent=2), file=_STDERR)
+    target_stream = _STDOUT if _ERRORS_TO_STDOUT else _STDERR
+    print(_dump_json(payload), file=target_stream)
     return exc.exit_code
 
 
@@ -54,6 +88,13 @@ def build_parser() -> argparse.ArgumentParser:
     """Construye el analizador de argumentos de la CLI."""
     parser = argparse.ArgumentParser(prog=PROG, description="GitHub Token Manager")
     parser.add_argument("-V", "--version", action="version", version=f"%(prog)s {__version__}")
+    parser.add_argument("--compact", action="store_true", help="Salida JSON en 1 sola linea para ahorro de tokens")
+    parser.add_argument("--envelope", action="store_true", help="Mantiene el envelope gtm/v1 (activo por defecto)")
+    parser.add_argument(
+        "--errors-to-stdout",
+        action="store_true",
+        help="Envia errores JSON a stdout en lugar de stderr (paridad con gt y norma)",
+    )
     parser.add_argument("--profile", help="Perfil de configuracion y sesion (o GTM_PROFILE)")
     parser.add_argument("--data-dir", help="Directorio personalizado de datos/respaldos/sesiones (o GTM_DATA_DIR)")
     parser.add_argument("--config-dir", help="Directorio personalizado de configuracion (o GTM_CONFIG_DIR)")
@@ -70,6 +111,9 @@ def build_parser() -> argparse.ArgumentParser:
     p_upd.add_argument("--no-pull", action="store_true", help="Omite git pull y solo sincroniza PATH y extensiones")
     p_upd.add_argument("--no-path", action="store_true", help="Omite el registro en PATH de usuario")
     p_upd.add_argument("--no-integrations", action="store_true", help="Omite la actualizacion de extensiones de agentes")
+    p_upd.add_argument("--install-missing", action="store_true", help="Clona e instala pilares faltantes del ecosistema (gt, norma)")
+    p_upd.add_argument("--sync-ecosystem", action="store_true", help="Actualiza pilares hermanos ya clonados en tools-dir")
+    p_upd.add_argument("--tools-dir", help="Carpeta base de pilares del ecosistema (o GT_TOOLS_DIR)")
     p_upd.set_defaults(func=_run_update)
 
     p_app = sub.add_parser("app", help="Operaciones de la GitHub App")
@@ -595,6 +639,9 @@ def _run_update(args: argparse.Namespace, deps: dict) -> int:
             pull=not bool(getattr(args, "no_pull", False)),
             update_path=not bool(getattr(args, "no_path", False)),
             update_integrations=not bool(getattr(args, "no_integrations", False)),
+            install_missing=bool(getattr(args, "install_missing", False)),
+            sync_ecosystem=bool(getattr(args, "sync_ecosystem", False)),
+            tools_dir=getattr(args, "tools_dir", None),
         )
     )
 
@@ -652,6 +699,16 @@ def _run_doctor(args: argparse.Namespace, deps: dict) -> int:
         check_network=bool(getattr(args, "network", False)),
         config_path=getattr(args, "config", None),
     )
+    if isinstance(payload, dict) and isinstance(payload.get("data"), dict):
+        pillars = detect_ecosystem_pillars()
+        payload["data"].setdefault("ecosystem", pillars)
+        missing = [slug for slug, info in pillars.items() if not info.get("instalada")]
+        if missing:
+            recs = list(payload["data"].get("recomendaciones") or [])
+            recs.append(
+                f"Pilares faltantes en PATH ({', '.join(missing)}): ejecuta 'gtm update --install-missing'"
+            )
+            payload["data"]["recomendaciones"] = recs
     _emit_json(payload)
     return 0 if payload.get("ok") else EXIT_USAGE_OR_CONFIG
 
@@ -882,11 +939,20 @@ def run(argv: list[str] | None = None, deps: dict | None = None) -> int:
     if deps is None:
         raise InternalError("Dependencias de la CLI no inyectadas")
 
-    global _STDOUT, _STDERR
+    global _STDOUT, _STDERR, _COMPACT, _ERRORS_TO_STDOUT
+    _configure_utf8_streams()
     _STDOUT = deps.get("stdout", sys.stdout)
     _STDERR = deps.get("stderr", sys.stderr)
+    _COMPACT = False
+    _ERRORS_TO_STDOUT = False
 
     argv = argv if argv is not None else sys.argv[1:]
+    # Pre-detectar flags de formato antes de parse_args para que tambien
+    # apliquen si argparse falla con codigo 2 (INVALID_ARGUMENT).
+    if "--compact" in argv:
+        _COMPACT = True
+    if "--errors-to-stdout" in argv:
+        _ERRORS_TO_STDOUT = True
     parser = build_parser()
 
     try:
@@ -899,6 +965,9 @@ def run(argv: list[str] | None = None, deps: dict | None = None) -> int:
         if exc.code == 0:
             return EXIT_OK
         return EXIT_INTERNAL
+
+    _COMPACT = bool(getattr(args, "compact", False))
+    _ERRORS_TO_STDOUT = bool(getattr(args, "errors_to_stdout", False))
 
     try:
         return int(args.func(args, deps))
