@@ -61,7 +61,7 @@ class EcosistemaV1Test(unittest.TestCase):
         self.assertEqual(parsed["error"]["code"], "CONFIG_ERROR")
         self.assertIn("sugerencia", parsed["error"])
 
-    def test_doctor_incluye_pilares_y_recomendacion_si_faltan(self) -> None:
+    def test_doctor_incluye_pilares_informativos_sin_exigir_instalacion(self) -> None:
         out = io.StringIO()
         err = io.StringIO()
         doctor_uc = MagicMock()
@@ -79,7 +79,8 @@ class EcosistemaV1Test(unittest.TestCase):
         self.assertIn("norma", eco)
         self.assertFalse(eco["gt"]["instalada"])
         self.assertFalse(eco["norma"]["instalada"])
-        self.assertTrue(any("gtm update --install-missing" in r for r in parsed["data"]["recomendaciones"]))
+        recs = parsed["data"].get("recomendaciones") or []
+        self.assertFalse(any("gtm update --install-missing" in r for r in recs))
 
     def test_version_info_incluye_python_plataforma_y_ecosistema(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

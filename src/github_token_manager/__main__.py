@@ -46,6 +46,7 @@ from github_token_manager.infrastructure.agent_integrator import (
 )
 from github_token_manager.infrastructure.app_manifest import run_manifest_wizard, start_manifest_wizard_session
 from github_token_manager.infrastructure.audit_log import HashChainedAuditLog
+from github_token_manager.infrastructure.metrics_store import MetricsStore
 from github_token_manager.infrastructure.broker import BrokerDescriptorStore, BrokerTokenSigner, GtmBrokerServer
 from github_token_manager.infrastructure.backup_store import GitBackupManager
 from github_token_manager.infrastructure.cloud_crypto import (
@@ -82,7 +83,7 @@ from github_token_manager.infrastructure.git_local import (
     get_git_summary,
     install_git_optional,
 )
-from github_token_manager.infrastructure.platform import PlatformSystemInfoProvider
+from github_token_manager.infrastructure.platform import PlatformSystemInfoProvider, resolve_project_root
 from github_token_manager.infrastructure.session_store import (
     FileInstallationTokenCache,
     FileSessionStore,
@@ -90,7 +91,14 @@ from github_token_manager.infrastructure.session_store import (
 )
 from github_token_manager.infrastructure.storage import FileKeyProvider, JsonFileConfigStore
 from github_token_manager.infrastructure.tools import detect_tool, download_and_install, verify_sha256
-from github_token_manager.infrastructure.updater import get_version_info, run_self_update
+from github_token_manager.infrastructure.updater import (
+    auto_update_if_due,
+    get_installation_info,
+    get_version_info,
+    run_lifecycle_setup,
+    run_self_update,
+    run_uninstall,
+)
 from github_token_manager.infrastructure.web_guide import WebGuideServer, collect_environment_status
 from github_token_manager.presentation.cli import run
 
@@ -135,8 +143,8 @@ def _extract_profile(argv: list[str] | None, binding_store: ProjectBindingStore 
 
 def main(argv: list[str] | None = None) -> int:
     """Cablea las dependencias y ejecuta la CLI."""
-    project_root = Path(__file__).resolve().parents[2]
     explicit_cfg_dir = _extract_flag(argv, "--config-dir")
+    project_root = resolve_project_root(config_dir=explicit_cfg_dir, fallback_file=__file__)
     if not explicit_cfg_dir and not os.environ.get("GTM_CONFIG_DIR"):
         cfg_override_file = project_root / "datos" / "config_dir.txt"
         if cfg_override_file.is_file():
@@ -310,6 +318,7 @@ def main(argv: list[str] | None = None) -> int:
             ),
         ),
         "audit_log": HashChainedAuditLog(info.data_dir, profile=profile),
+        "metrics_store": MetricsStore(info.data_dir, profile=profile),
         "broker_factory": lambda pem_path, port=0: GtmBrokerServer(
             pem_path=pem_path, signer=token_signer, descriptor_store=broker_desc_store, port=port
         ),
@@ -339,18 +348,18 @@ def main(argv: list[str] | None = None) -> int:
         ),
         "tools_status_use_case": ToolsStatusUseCase(
             detect_tool,
-            Path(__file__).resolve().parents[2],
+            project_root,
         ),
         "verify_integrity_use_case": VerifyIntegrityUseCase(verify_sha256),
         "provision_tool_use_case": ProvisionToolUseCase(
             download_and_install,
-            Path(__file__).resolve().parents[2],
+            project_root,
         ),
         "agent_integration_use_case": AgentIntegrationUseCase(
             detect_agent_targets,
             install_agent_integration,
             uninstall_agent_integration,
-            Path(__file__).resolve().parents[2],
+            project_root,
         ),
         "self_update_use_case": SelfUpdateUseCase(
             version_fn=lambda root: get_version_info(root, git_bin=git_bin),
@@ -364,6 +373,26 @@ def main(argv: list[str] | None = None) -> int:
             project_root=project_root,
         ),
         "auto_sync_integrations_fn": lambda: auto_sincronizar_integraciones_si_desactualizadas(project_root),
+        "installation_info_fn": lambda: get_installation_info(project_root, config_dir=Path(info.config_dir)),
+        "lifecycle_setup_fn": lambda root, install_package=True, update_integrations=True: run_lifecycle_setup(
+            Path(root),
+            config_dir=Path(info.config_dir),
+            install_package=install_package,
+            update_integrations=update_integrations,
+        ),
+        "uninstall_fn": lambda dry_run=False, purge=False, keep_package=False: run_uninstall(
+            config_dir=Path(info.config_dir),
+            data_dir=Path(info.data_dir),
+            dry_run=dry_run,
+            purge=purge,
+            keep_package=keep_package,
+        ),
+        "auto_update_if_due_fn": lambda: auto_update_if_due(
+            project_root,
+            config_dir=Path(info.config_dir),
+            git_bin=git_bin,
+        ),
+        "data_dir": info.data_dir,
         "git_summary_fn": lambda repo_dir=None, remote="origin": get_git_summary(
             repo_dir=repo_dir, remote=remote, git_bin=git_bin
         ),
@@ -371,7 +400,7 @@ def main(argv: list[str] | None = None) -> int:
             check_git_installation,
             install_git_optional,
             configure_git_identity,
-            Path(__file__).resolve().parents[2],
+            project_root,
             contrib_checker=check_contribution_policy,
         ),
         "config_dir": info.config_dir,

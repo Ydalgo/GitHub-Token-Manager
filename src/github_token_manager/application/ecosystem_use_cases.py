@@ -44,6 +44,7 @@ class SelfUpdateUseCase:
         sync_ecosystem: bool = False,
         tools_dir: str | None = None,
         run_async: bool = False,
+        reinstall: bool = True,
     ) -> dict:
         """Actualiza código, backup local dual, PATH, extensiones y pilares del ecosistema."""
         res = self._update_fn(
@@ -56,6 +57,7 @@ class SelfUpdateUseCase:
             sync_ecosystem=sync_ecosystem,
             tools_dir=tools_dir,
             run_async=run_async,
+            reinstall=reinstall,
         )
         return {"schema": "gtm/v1", "ok": True, "data": res}
 

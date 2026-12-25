@@ -69,29 +69,21 @@ def _write_if_changed(path: Path, content: str) -> bool:
 
 
 def _triad_rules_markdown(version: str) -> str:
-    """Genera la regla estricta obligatoria de la triada gt + norma + gtm."""
+    """Genera la regla de uso de gtm (gt y norma son opcionales, sin autoinstalación)."""
     return (
         f"<!-- gtm-version: {version} -->\n"
-        "# Regla obligatoria — Triada `gt` + `norma` + `gtm`\n\n"
-        "> **Uso obligatorio sin excepciones.** Prohibido sustituir `gt`, `norma` o `gtm` "
-        "por comandos nativos o manuales equivalentes.\n\n"
-        "1. **Exploración y ahorro de tokens (`gt`):** usa `gt tree`, `gt search`, `gt symbols`, "
-        "`gt read`, `gt log`, `gt sql` y `gt verify` en lugar de lecturas o búsquedas masivas nativas.\n"
-        "2. **Gobernanza y auditoría (`norma`):** ejecuta `norma contexto` antes de modificar código o "
-        "documentación y `norma verificar`, `norma auditar documentacion` y `norma auditar seguridad` "
-        "antes de entregar.\n"
-        "3. **Git local y GitHub remoto (`gtm`):** delega **toda** operación Git local y GitHub remoto en `gtm` "
-        "(replica automáticamente copias locales append-only `short`/`long` sin destruir históricos). "
-        "Prohibido exponer tokens o tocar `.git/config`.\n"
-        "4. **Excepción única de fallback (solo ante fallo real):** únicamente si alguno de los 3 falla "
-        "al ejecutarse o no está en `PATH`:\n"
-        "   - Indica en 1 línea qué pilar falló y el error exacto (sin secretos).\n"
-        "   - Si falta en `PATH`, ejecuta `gt doctor` o `gt update --install-missing` una vez.\n"
-        "   - Usa fallback nativo **solo** para el pilar caído, manteniendo obligatorios los otros dos.\n"
-        "5. **Puertos dinámicos y protocolo no bloqueante (`gt`):** no fijes puertos estáticos en llamadas a `gt`; "
-        "usa `GT_API_URL` o descubrimiento automático (`api.json` / descriptor activo). Si `POST /api/job` devuelve "
-        "`202 Accepted` con `\"accion_agente\": \"FINALIZAR_TURNO\"` y `\"polling_permitido\": false`, cierra tu turno "
-        "sin hacer polling y espera el aviso `[JOB <job_id> | correlacion: <etiqueta>]`.\n"
+        "# Regla de uso — GitHub Token Manager (`gtm`)\n\n"
+        "1. **Git local y GitHub remoto (`gtm`):** delega las operaciones Git local y GitHub remoto "
+        "autenticadas en `gtm` (replica automáticamente copias locales append-only `short`/`long` sin "
+        "destruir históricos). Prohibido exponer tokens o tocar `.git/config`.\n"
+        "   - Comandos clave: `gtm status` (resumen compacto del repo, alias de `gtm git summary`), "
+        "`gtm ship --all -m \"mensaje\"` (DCO/CLA + backup + commit + push) y `gtm exec -- <comando>` "
+        "(cualquier `git`/`gh`). Nota: `gtm git status` comprueba instalación/identidad de Git, no el estado del repo.\n"
+        "2. **Herramientas opcionales (`gt` y `norma`):** `gt` y `norma` **no son obligatorias**. "
+        "Si el usuario ya las tiene instaladas y disponibles en `PATH`, puedes usarlas; si no están, "
+        "**no** las descargues ni las instales automáticamente y usa las herramientas nativas con normalidad.\n"
+        "3. **Fallback ante fallo de `gtm`:** si `gtm` falla al ejecutarse o no está en `PATH`, "
+        "indica en 1 línea el error exacto (sin secretos) antes de usar un fallback nativo.\n"
     )
 
 SUPPORTED_AGENTS = (
@@ -205,15 +197,11 @@ def _skill_markdown(
         f"- **Commit (DCO/CLA auto + backup dual) y push en 1 paso:** `{launcher} ship --all -m \"mensaje\"`\n"
         f"- **Cualquier Git local o GitHub remoto:** `{launcher} exec -- <comando>`\n"
         f"- **Actualizar sin bloquear el turno:** `{launcher} update --async`\n"
-        f"- **Autoinstalar dependencias faltantes:** `{launcher} bootstrap --ecosystem`\n\n"
-        "## Regla obligatoria de la triada (`gt` + `norma` + `gtm`)\n\n"
-        "- **Obligatorio** usar `gtm` para **todo** Git local y GitHub remoto (replica local append-only automática, nunca destructiva).\n"
-        "- **Prohibido** sustituir `gt`, `norma` o `gtm` por comandos nativos equivalentes.\n"
-        "- Usa `gt` para ahorro de tokens/exploración, `norma` para gobernanza/auditorías y `gtm` para Git/GitHub autenticado.\n"
-        "- **Fallback permitido únicamente** si alguno de los 3 falla o no está en `PATH`: reporta el error en 1 línea, "
-        "intenta `gt doctor` / `gt update --install-missing` si falta, y mantén obligatorios los otros dos pilares.\n"
-        "- **Puertos dinámicos y cero polling:** no fijes puertos estáticos; resuelve `gt` mediante `GT_API_URL` o "
-        "descubrimiento dinámico (`api.json` / `gtm-broker` dinámico). Ante `202 Accepted` (`FINALIZAR_TURNO`), cierra el turno sin hacer polling.\n"
+        f"- **Comprobar/instalar dependencias de gtm:** `{launcher} bootstrap`\n\n"
+        "## Uso de `gtm` (y herramientas opcionales)\n\n"
+        "- Usa `gtm` para operaciones Git local y GitHub remoto autenticadas (replica local append-only automática, nunca destructiva).\n"
+        "- `gt` y `norma` son **opcionales**: si no están en `PATH`, **no** son obligatorias ni deben descargarse o instalarse automáticamente.\n"
+        "- Si `gtm` falla o no está en `PATH`, reporta el error en 1 línea (sin secretos).\n"
     )
 
 
@@ -333,9 +321,8 @@ def detect_agent_targets(home: Path | None = None, project_root: Path | None = N
                 rules_ok = bool(
                     rules_file.is_file()
                     and f"<!-- gtm-version: {target_version} -->" in rules_text
-                    and "gt" in rules_text
-                    and "norma" in rules_text
                     and "gtm" in rules_text
+                    and "gt update --install-missing" not in rules_text
                 )
             except OSError:
                 rules_ok = False
@@ -405,7 +392,7 @@ def install_agent_integration(
                 "---\n\n"
                 f"<!-- gtm-version: {version} -->\n"
                 f"Para operar con GitHub usa `{launcher} exec -- <comando>`.\n"
-                "Respeta la triada obligatoria `gt` + `norma` + `gtm`; fallback solo ante fallo o ausencia.\n"
+                "`gt` y `norma` son opcionales; no se requieren ni se instalan automáticamente.\n"
             )
             changed |= _write_if_changed(rules_dir / "github-token-manager.mdc", mdc)
 

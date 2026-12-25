@@ -46,6 +46,56 @@ _DEFAULT_ERROR_SUGGESTIONS: dict[str, str] = {
     "SECURITY_BLOCKED": "Revisa los archivos señalados en 'git status' antes de continuar.",
 }
 
+_GIT_COMMANDS_FOR_HINT = frozenset({
+    "add",
+    "branch",
+    "checkout",
+    "clone",
+    "commit",
+    "diff",
+    "fetch",
+    "log",
+    "merge",
+    "pull",
+    "push",
+    "rebase",
+    "reset",
+    "restore",
+    "show",
+    "stash",
+    "status",
+    "switch",
+    "tag",
+})
+
+
+class _ParserError(Exception):
+    """Error interno de argparse sin volcar el bloque 'usage:' completo."""
+
+    def __init__(self, message: str) -> None:
+        super().__init__(message)
+        self.message = message
+
+
+class _GtmArgumentParser(argparse.ArgumentParser):
+    """ArgumentParser silencioso en errores para ahorrar tokens en stderr."""
+
+    def error(self, message: str) -> None:
+        raise _ParserError(message)
+
+
+def _invalid_argument_suggestion(argv: list[str], message: str) -> str | None:
+    """Devuelve una sugerencia accionable para errores comunes de subcomandos Git."""
+    positionals = [tok for tok in argv if not tok.startswith("-")]
+    if not positionals:
+        return None
+    first = positionals[0]
+    if first in _GIT_COMMANDS_FOR_HINT and "invalid choice" in message:
+        return f"Para ejecutar Git usa 'gtm exec -- git {first} ...' (o 'gtm ship --all -m \"...\"' para commit+push)."
+    if first == "git" and len(positionals) >= 2 and positionals[1] == "status" and "unrecognized arguments" in message:
+        return "'gtm git status' solo comprueba instalacion e identidad de Git; para estado del repo usa 'gtm status' ('gtm git summary') o 'gtm exec -- git status ...'."
+    return None
+
 
 def _configure_utf8_streams() -> None:
     """Fuerza UTF-8 en stdout/stderr para evitar UnicodeEncodeError en Windows cp1252."""
@@ -58,6 +108,9 @@ def _configure_utf8_streams() -> None:
                 pass
 
 
+_LAST_OUTPUT_BYTES = 0
+
+
 def _dump_json(payload: dict) -> str:
     if _COMPACT:
         return json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
@@ -65,7 +118,10 @@ def _dump_json(payload: dict) -> str:
 
 
 def _emit_json(payload: dict) -> int:
-    print(_dump_json(payload), file=_STDOUT)
+    global _LAST_OUTPUT_BYTES
+    text = _dump_json(payload)
+    _LAST_OUTPUT_BYTES = len(text.encode("utf-8"))
+    print(text, file=_STDOUT)
     return 0
 
 
@@ -86,7 +142,7 @@ def _emit_error(exc: AppError) -> int:
 
 def build_parser() -> argparse.ArgumentParser:
     """Construye el analizador de argumentos de la CLI."""
-    parser = argparse.ArgumentParser(prog=PROG, description="GitHub Token Manager")
+    parser = _GtmArgumentParser(prog=PROG, description="GitHub Token Manager")
     parser.add_argument("-V", "--version", action="version", version=f"%(prog)s {__version__}")
     parser.add_argument("--compact", action="store_true", help="Salida JSON en 1 sola linea para ahorro de tokens")
     parser.add_argument("--pretty", action="store_true", help="Desactiva el modo compacto automatico en salidas no-TTY")
@@ -110,6 +166,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_upd = sub.add_parser("update", help="Autoactualiza gtm, el PATH y las extensiones instaladas")
     p_upd.add_argument("--check", action="store_true", help="Solo comprueba si hay actualizaciones o extensiones desfasadas")
     p_upd.add_argument("--no-pull", action="store_true", help="Omite git pull y solo sincroniza PATH y extensiones")
+    p_upd.add_argument("--no-reinstall", action="store_true", help="Omite la reinstalacion global del wheel en site-packages")
     p_upd.add_argument("--no-path", action="store_true", help="Omite el registro en PATH de usuario")
     p_upd.add_argument("--no-integrations", action="store_true", help="Omite la actualizacion de extensiones de agentes")
     p_upd.add_argument("--install-missing", action="store_true", help="Clona e instala pilares faltantes del ecosistema (gt, norma)")
@@ -222,9 +279,9 @@ def build_parser() -> argparse.ArgumentParser:
     p_ship.add_argument("--check-only", action="store_true", help="Solo valida git status sin hacer push")
     p_ship.set_defaults(func=_run_ship)
 
-    p_boot = sub.add_parser("bootstrap", help="Comprueba e instala autonomamente PyJWT[crypto], Git y pilares faltantes")
+    p_boot = sub.add_parser("bootstrap", help="Comprueba e instala autonomamente PyJWT[crypto] y Git")
     p_boot.add_argument("--check", action="store_true", help="Solo comprueba estado sin instalar")
-    p_boot.add_argument("--ecosystem", action="store_true", help="Incluye gt y norma en la comprobacion/instalacion")
+    p_boot.add_argument("--ecosystem", action="store_true", help="Opcional: incluye gt y norma en la comprobacion/instalacion manual")
     p_boot.set_defaults(func=_run_bootstrap)
 
     p_start = sub.add_parser("start", help="Prepara y verifica la sesion completa en GitHub")
@@ -288,7 +345,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_git = sub.add_parser("git", help="Comprobacion, instalacion opcional y configuracion de Git local")
     git_sub = p_git.add_subparsers(dest="git_command", required=True)
 
-    p_git_status = git_sub.add_parser("status", help="Comprueba instalacion, version e identidad de Git")
+    p_git_status = git_sub.add_parser("status", help="Comprueba instalacion, version e identidad de Git (no estado del repo)")
     p_git_status.set_defaults(func=_run_git_status)
 
     p_git_install = git_sub.add_parser("install", help="Descarga e instala Git portable verificado por SHA-256")
@@ -313,6 +370,11 @@ def build_parser() -> argparse.ArgumentParser:
     p_git_sum.add_argument("--dir", help="Carpeta del repositorio (por defecto la actual)")
     p_git_sum.add_argument("--remote", default="origin", help="Nombre del remoto (por defecto origin)")
     p_git_sum.set_defaults(func=_run_git_summary)
+
+    p_status = sub.add_parser("status", help="Resumen compacto del repo (alias de 'gtm git summary')")
+    p_status.add_argument("--dir", help="Carpeta del repositorio (por defecto la actual)")
+    p_status.add_argument("--remote", default="origin", help="Nombre del remoto (por defecto origin)")
+    p_status.set_defaults(func=_run_git_summary)
 
     p_backup = sub.add_parser("backup", help="Copias locales append-only, estadisticas y recuperacion (ADR-0007)")
     bkp_sub = p_backup.add_subparsers(dest="backup_command", required=True)
@@ -425,7 +487,20 @@ def build_parser() -> argparse.ArgumentParser:
     p_setup.add_argument("--key-path", help="Ruta al archivo .pem si ya creaste la GitHub App")
     p_setup.add_argument("--short", choices=["on", "off"], help="Activar o desactivar copia corta")
     p_setup.add_argument("--long", choices=["on", "off"], help="Activar o desactivar copia larga")
+    p_setup.add_argument("--project-root", help="Ruta del repositorio origen de GTM para guardar en config.json")
+    p_setup.add_argument("--no-install", action="store_true", help="Omite la instalacion global del wheel no-editable")
+    p_setup.add_argument("--no-integrations", action="store_true", help="Omite la sincronizacion de complementos en agentes")
     p_setup.set_defaults(func=_run_setup)
+
+    p_uninst = sub.add_parser("uninstall", help="Elimina integraciones, puntero config.json y paquete global")
+    p_uninst.add_argument("--dry-run", action="store_true", help="Simula la desinstalacion sin borrar archivos ni ejecutar pip")
+    p_uninst.add_argument("--purge", action="store_true", help="Elimina tambien la carpeta de datos/backups/estadisticas")
+    p_uninst.add_argument("--keep-package", action="store_true", help="Conserva el paquete pip instalado globalmente")
+    p_uninst.set_defaults(func=_run_uninstall)
+
+    p_stats = sub.add_parser("stats", help="Resumen de metricas locales de beneficio y coste de GTM")
+    p_stats.add_argument("--limit", type=int, default=10, help="Numero de eventos recientes a incluir")
+    p_stats.set_defaults(func=_run_stats)
 
     p_audit = sub.add_parser("audit", help="Verifica integridad del registro de auditoria encadenado")
     audit_sub = p_audit.add_subparsers(dest="audit_command", required=True)
@@ -681,6 +756,7 @@ def _run_update(args: argparse.Namespace, deps: dict) -> int:
             sync_ecosystem=bool(getattr(args, "sync_ecosystem", False)),
             tools_dir=getattr(args, "tools_dir", None),
             run_async=bool(getattr(args, "run_async", False)),
+            reinstall=not bool(getattr(args, "no_reinstall", False)),
         )
     )
 
@@ -741,13 +817,20 @@ def _run_doctor(args: argparse.Namespace, deps: dict) -> int:
     if isinstance(payload, dict) and isinstance(payload.get("data"), dict):
         pillars = detect_ecosystem_pillars()
         payload["data"].setdefault("ecosystem", pillars)
-        missing = [slug for slug, info in pillars.items() if not info.get("instalada")]
-        if missing:
-            recs = list(payload["data"].get("recomendaciones") or [])
-            recs.append(
-                f"Pilares faltantes en PATH ({', '.join(missing)}): ejecuta 'gtm update --install-missing'"
-            )
-            payload["data"]["recomendaciones"] = recs
+        inst_fn = deps.get("installation_info_fn")
+        if callable(inst_fn):
+            try:
+                payload["data"]["instalacion"] = inst_fn()
+            except Exception:
+                pass
+        data_dir_val = deps.get("data_dir")
+        if data_dir_val:
+            data_path = Path(data_dir_val)
+            payload["data"]["rutas"] = {
+                "datos": str(data_path),
+                "existe": data_path.exists(),
+                "escribible": os.access(str(data_path if data_path.exists() else data_path.parent), os.W_OK),
+            }
         auto_sync_fn = deps.get("auto_sync_integrations_fn")
         if callable(auto_sync_fn):
             try:
@@ -915,6 +998,22 @@ def _run_backup_restore(args: argparse.Namespace, deps: dict) -> int:
 
 
 def _run_setup(args: argparse.Namespace, deps: dict) -> int:
+    proj_root_arg = getattr(args, "project_root", None)
+    no_install = bool(getattr(args, "no_install", False))
+    no_integrations = bool(getattr(args, "no_integrations", False))
+    lifecycle_fn = deps.get("lifecycle_setup_fn")
+    if (proj_root_arg or no_install or no_integrations) and callable(lifecycle_fn):
+        target_root = Path(proj_root_arg) if proj_root_arg else Path(deps.get("project_root", Path.cwd()))
+        return _emit_json({
+            "schema": "gtm/v1",
+            "ok": True,
+            "data": lifecycle_fn(
+                target_root,
+                install_package=not no_install,
+                update_integrations=not no_integrations,
+            ),
+        })
+
     short_arg = getattr(args, "short", None)
     long_arg = getattr(args, "long", None)
     auto_rev_arg = getattr(args, "auto_revoke", None)
@@ -940,6 +1039,26 @@ def _run_setup(args: argparse.Namespace, deps: dict) -> int:
             delete_plaintext=bool(getattr(args, "delete_plaintext", False)),
         )
     )
+
+
+def _run_uninstall(args: argparse.Namespace, deps: dict) -> int:
+    uninst_fn = deps.get("uninstall_fn")
+    if not callable(uninst_fn):
+        raise UsageError("CONFIG_ERROR", "Desinstalacion no disponible en este entorno")
+    res = uninst_fn(
+        dry_run=bool(getattr(args, "dry_run", False)),
+        purge=bool(getattr(args, "purge", False)),
+        keep_package=bool(getattr(args, "keep_package", False)),
+    )
+    return _emit_json({"schema": "gtm/v1", "ok": True, "data": res})
+
+
+def _run_stats(args: argparse.Namespace, deps: dict) -> int:
+    store = deps.get("metrics_store")
+    if store is None:
+        raise UsageError("CONFIG_ERROR", "Almacen de metricas no disponible en este entorno")
+    data = store.summary(limit_recent=int(getattr(args, "limit", 10)))
+    return _emit_json({"schema": "gtm/v1", "ok": True, "data": data})
 
 
 def _run_audit_verify(args: argparse.Namespace, deps: dict) -> int:
@@ -988,12 +1107,13 @@ def run(argv: list[str] | None = None, deps: dict | None = None) -> int:
     if deps is None:
         raise InternalError("Dependencias de la CLI no inyectadas")
 
-    global _STDOUT, _STDERR, _COMPACT, _ERRORS_TO_STDOUT
+    global _STDOUT, _STDERR, _COMPACT, _ERRORS_TO_STDOUT, _LAST_OUTPUT_BYTES
     _configure_utf8_streams()
     _STDOUT = deps.get("stdout", sys.stdout)
     _STDERR = deps.get("stderr", sys.stderr)
     _COMPACT = False
     _ERRORS_TO_STDOUT = False
+    _LAST_OUTPUT_BYTES = 0
 
     argv = argv if argv is not None else sys.argv[1:]
     # Pre-detectar flags de formato antes de parse_args para que tambien
@@ -1013,6 +1133,14 @@ def run(argv: list[str] | None = None, deps: dict | None = None) -> int:
 
     try:
         args = parser.parse_args(argv)
+    except _ParserError as exc:
+        return _emit_error(
+            UsageError(
+                "INVALID_ARGUMENT",
+                exc.message,
+                suggestion=_invalid_argument_suggestion(argv, exc.message),
+            )
+        )
     except SystemExit as exc:
         # argparse finaliza con código 2 ante errores de argumentos y con
         # 0 ante petición de ayuda. Normalizamos el primero a EXIT_USAGE_OR_CONFIG.
@@ -1032,18 +1160,46 @@ def run(argv: list[str] | None = None, deps: dict | None = None) -> int:
     # omitiendo `version`, `doctor` (ya la invoca y reporta) y `update`
     # (gestiona explícitamente --check y --no-integrations).
     cmd = getattr(args, "command", None)
-    if cmd not in ("version", "doctor", "update"):
+    if cmd not in ("version", "doctor", "update", "uninstall", "stats"):
         auto_sync_fn = deps.get("auto_sync_integrations_fn")
         if callable(auto_sync_fn) and not os.environ.get("GTM_UPDATE_RESYNC_CHILD"):
             try:
                 auto_sync_fn()
             except Exception:
                 pass
+        auto_upd_fn = deps.get("auto_update_if_due_fn")
+        if callable(auto_upd_fn) and cmd not in ("setup",) and not os.environ.get("GTM_UPDATE_RESYNC_CHILD"):
+            try:
+                auto_upd_fn()
+            except Exception:
+                pass
 
+    import time as _time
+
+    _t0 = _time.monotonic()
+    rc = 0
     try:
-        return int(args.func(args, deps))
+        rc = int(args.func(args, deps))
+        return rc
     except AppError as exc:
-        return _emit_error(exc)
+        rc = _emit_error(exc)
+        return rc
     except Exception as exc:  # pragma: no cover
         # No exponer detalles internos ni secretos.
-        return _emit_error(InternalError(f"Error interno: {type(exc).__name__}"))
+        rc = _emit_error(InternalError(f"Error interno: {type(exc).__name__}"))
+        return rc
+    finally:
+        metrics_store = deps.get("metrics_store")
+        if metrics_store is not None and cmd not in ("stats",):
+            elapsed_ms = int((_time.monotonic() - _t0) * 1000)
+            sub_cmd = getattr(args, "git_command", None) or getattr(args, "backup_command", None)
+            metric_key = f"{cmd}.{sub_cmd}" if sub_cmd else str(cmd or "unknown")
+            try:
+                metrics_store.record(
+                    command=metric_key,
+                    ok=(rc == 0),
+                    duration_ms=elapsed_ms,
+                    output_bytes=_LAST_OUTPUT_BYTES,
+                )
+            except Exception:
+                pass

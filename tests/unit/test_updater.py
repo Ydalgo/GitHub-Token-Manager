@@ -134,29 +134,28 @@ class UpdaterAndVersionTest(unittest.TestCase):
         self.assertTrue((agy_root / "skills" / "github-token-manager" / "SKILL.md").is_file())
         self.assertTrue((agy_root / "rules" / "AGENTS.md").is_file())
 
-        # Regla estricta de la triada en Antigravity rules/AGENTS.md
+        # Regla de uso de gtm en Antigravity rules/AGENTS.md (sin obligación de gt/norma ni autoinstalación)
         rules_text = (agy_root / "rules" / "AGENTS.md").read_text(encoding="utf-8")
-        self.assertIn("`gt`", rules_text)
-        self.assertIn("`norma`", rules_text)
         self.assertIn("`gtm`", rules_text)
-        self.assertIn("Prohibido", rules_text)
-        self.assertIn("gt update --install-missing", rules_text)
+        self.assertIn("no son obligatorias", rules_text)
+        self.assertNotIn("gt update --install-missing", rules_text)
+        self.assertNotIn("Prohibido sustituir", rules_text)
 
         # Segunda pasada idempotente
         res2 = install_agent_integration("antigravity", self.proj, home=self.home)
         self.assertTrue(res2["sin_cambios"])
         self.assertFalse(res2["actualizado"])
 
-        # OpenCode / Codex / Claude Code usan SKILL.md y contienen la regla de la triada
+        # OpenCode / Codex / Claude Code usan SKILL.md sin obligación de gt/norma ni autoinstalación
         for agent in ("opencode", "codex", "claude-code"):
             first = install_agent_integration(agent, self.proj, home=self.home)
             self.assertFalse(first["sin_cambios"])
             skill_text = (Path(first["install_dir"]) / "SKILL.md").read_text(encoding="utf-8")
-            self.assertIn("gt", skill_text)
-            self.assertIn("norma", skill_text)
             self.assertIn("gtm", skill_text)
-            self.assertIn("Prohibido", skill_text)
-            self.assertIn("Fallback", skill_text)
+            self.assertIn("opcionales", skill_text)
+            self.assertNotIn("gt update --install-missing", skill_text)
+            self.assertNotIn("bootstrap --ecosystem", skill_text)
+            self.assertNotIn("Prohibido sustituir", skill_text)
             second = install_agent_integration(agent, self.proj, home=self.home)
             self.assertTrue(second["sin_cambios"])
 
@@ -381,6 +380,29 @@ class UpdaterAndVersionTest(unittest.TestCase):
                 )
         self.assertFalse(fallback["check_only"])
         self.assertEqual(fallback["version"], __version__)
+
+    def test_resolve_project_root_prioriza_env_y_puntero(self) -> None:
+        from github_token_manager.__main__ import resolve_project_root
+        from github_token_manager.infrastructure.updater import save_repo_root_pointer
+
+        cfg_dir = self.home / "gtm_cfg"
+        repo_dir = self.home / "gtm_repo"
+        repo_dir.mkdir(parents=True)
+        (repo_dir / "pyproject.toml").write_text('[project]\nname = "github-token-manager"\n', encoding="utf-8")
+
+        ptr = save_repo_root_pointer(repo_dir, config_dir=cfg_dir)
+        self.assertIsNotNone(ptr)
+        assert ptr is not None
+        self.assertTrue(ptr.is_file())
+
+        with patch.dict(os.environ, {}, clear=False):
+            os.environ.pop("GTM_PROJECT_ROOT", None)
+            self.assertEqual(resolve_project_root(config_dir=cfg_dir), repo_dir.resolve())
+
+        env_repo = self.home / "gtm_env_repo"
+        env_repo.mkdir(parents=True)
+        with patch.dict(os.environ, {"GTM_PROJECT_ROOT": str(env_repo)}, clear=False):
+            self.assertEqual(resolve_project_root(config_dir=cfg_dir), env_repo.resolve())
 
 
 if __name__ == "__main__":

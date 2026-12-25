@@ -59,6 +59,35 @@ class CliPlatformTest(unittest.TestCase):
         payload = json.loads(err.getvalue())
         self.assertEqual(payload["error"]["code"], "INVALID_ARGUMENT")
 
+    def test_gtm_status_alias_ejecuta_git_summary(self) -> None:
+        out = io.StringIO()
+        called: list[tuple[str | None, str]] = []
+
+        def _fake_summary(repo_dir: str | None, remote: str) -> dict:
+            called.append((repo_dir, remote))
+            return {"branch": "main", "dirty": True}
+
+        deps = _deps(stdout=out)
+        deps["git_summary_fn"] = _fake_summary
+        code = run(["status"], deps=deps)
+        self.assertEqual(code, 0)
+        self.assertEqual(called, [(None, "origin")])
+        payload = json.loads(out.getvalue())
+        self.assertTrue(payload["ok"])
+        self.assertEqual(payload["data"]["branch"], "main")
+
+    def test_gtm_git_status_con_flag_no_vuelca_usage_y_aclara_diferencia(self) -> None:
+        err = io.StringIO()
+        code = run(["git", "status", "--short"], deps=_deps(stderr=err))
+        self.assertEqual(code, 1)
+        raw = err.getvalue()
+        self.assertNotIn("usage:", raw)
+        payload = json.loads(raw)
+        self.assertEqual(payload["error"]["code"], "INVALID_ARGUMENT")
+        self.assertIn("--short", payload["error"]["message"])
+        self.assertIn("gtm git summary", payload["error"]["sugerencia"])
+        self.assertIn("gtm exec -- git status", payload["error"]["sugerencia"])
+
     def test_error_tipado_devuelve_codigo_y_payload_sin_secretos(self) -> None:
         deps = {"platform_use_case": _RaisingUseCase(), "stderr": io.StringIO()}
         code = run(["platform"], deps=deps)

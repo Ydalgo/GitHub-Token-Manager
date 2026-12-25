@@ -23,6 +23,9 @@ classifiers = [
 [project.optional-dependencies]
 dev = []
 
+[project.scripts]
+gtm = "github_token_manager.__main__:main"
+
 [tool.setuptools.packages.find]
 where = ["src"]
 
