@@ -18,8 +18,7 @@ Declarar la politica criptografica del proyecto y su plan de migracion postcuant
 | Firma de la App | JWT RS256 firmado con la clave PEM de la GitHub App ([ADR-0004](../docs/DECISIONES/ADR-0004-criptografia-firma-jwt.md)) | Exigido por la API de GitHub; excepcion documentada |
 
 ## Excepciones conocidas
-- **Firma RS256 de la GitHub App:** impuesta por GitHub; no sustituible por PQC mientras la API no lo soporte. Se revisara cuando GitHub publique alternativas.
-- **`hashlib.sha1(...)[:8]` en `infrastructure/backup_store.py`:** se emplea solo como identificador corto de directorio derivado de una ruta, no para proteger datos. Aun asi, queda registrado para su sustitucion por SHA-256 en un cambio de codigo separado (no forma parte de la migracion documental).
+- **Firma RS256 de la GitHub App:** impuesta por GitHub; no sustituible por PQC mientras la API no lo soporte. Se revisara cuando GitHub publique alternativas. (Fecha de revision: anual, proxima 2027-12.)
 
 ## Plan de migracion PQC
 1. **Fase 1 — Declaracion (2026-12-10, vigente):** esta politica, aprobada con la migracion documental a las zonas NORMA.
@@ -28,7 +27,7 @@ Declarar la politica criptografica del proyecto y su plan de migracion postcuant
 4. **Revision:** anual, o inmediata cuando NIST/GitHub/proveedores publiquen soporte PQC estable. Cada excepcion lleva fecha de revision.
 
 ## Reglas
-- Prohibidos los algoritmos debiles con fines de seguridad: MD5 y SHA-1 (salvo el uso no criptografico registrado arriba, con plan de sustitucion).
+- Prohibidos los algoritmos debiles con fines de seguridad: MD5 y SHA-1 (verificado sin usos en `src/github_token_manager/`).
 - Las claves privadas nunca se almacenan en claro en el repositorio, la documentacion ni el historial (fixtures de `tests/` falsos y excluidos).
 - Toda excepcion se documenta con justificacion y fecha de revision.
 
