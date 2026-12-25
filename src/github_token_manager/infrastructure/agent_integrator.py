@@ -62,22 +62,42 @@ def _is_gtm_in_path(project_root: Path) -> bool:
     return False
 
 
-def _fallback_launcher_command(project_root: Path) -> str:
+def _fallback_launcher_command(project_root: Path, agent: str | None = None) -> str:
     if os.name == "nt":
-        return f'& "{project_root / "lanzador.cmd"}"'
+        cmd_path = project_root / "lanzador.cmd"
+        if agent == "antigravity":
+            return f'& "{cmd_path}"'
+        return f'"{cmd_path}"'
     return f'"{project_root / "herramientas" / "ubuntu" / "lanzador.sh"}"'
 
 
-def _launcher_command(project_root: Path) -> str:
+def _launcher_command(project_root: Path, agent: str | None = None) -> str:
     if _is_gtm_in_path(project_root):
         return "gtm"
-    return _fallback_launcher_command(project_root)
+    return _fallback_launcher_command(project_root, agent=agent)
 
 
-def _skill_markdown(launcher: str, fallback_launcher: str | None = None, version: str = __version__) -> str:
+def _skill_markdown(
+    launcher: str,
+    fallback_launcher: str | None = None,
+    version: str = __version__,
+    project_root: Path | None = None,
+) -> str:
     fallback_note = ""
     if fallback_launcher and fallback_launcher != launcher:
         fallback_note = f"   - Si `gtm` no está disponible en el `PATH` de la sesión actual, usa directamente: `{fallback_launcher} exec -- <comando>`.\n"
+    win_shell_note = (
+        "   - En Windows sin `gtm` en `PATH`: en `cmd.exe` o Git Bash usa `\"<GTM_DIR>\\\\lanzador.cmd\" exec -- <comando>` "
+        "(en Git Bash también sirve con `/` o `cmd //c`); en PowerShell (`pwsh`) antepón `& ` (`& \"<GTM_DIR>\\\\lanzador.cmd\" exec -- <comando>`).\n"
+    )
+    if project_root is not None and os.name == "nt":
+        cmd_str = str(project_root / "lanzador.cmd")
+        posix_str = cmd_str.replace("\\", "/")
+        win_shell_note = (
+            f"   - En Windows según tu shell: `cmd.exe` usa `\"{cmd_str}\" exec -- <comando>`; "
+            f"Git Bash usa `\"{posix_str}\" exec -- <comando>`; "
+            f"PowerShell (`pwsh`) usa `& \"{cmd_str}\" exec -- <comando>`.\n"
+        )
     return (
         "---\n"
         "name: github-token-manager\n"
@@ -90,7 +110,7 @@ def _skill_markdown(launcher: str, fallback_launcher: str | None = None, version
         "1. **No** pidas tokens al usuario, ni leas archivos de sesión o `.git/config`, ni explores este repositorio.\n"
         f"2. Ejecuta directamente desde la carpeta del proyecto actual:\n   `{launcher} exec -- <comando>` (o `{launcher} ship` para validar que no hay `.db`/`.log`/`.env` sin ignorar y hacer `git push` en un paso).\n"
         f"{fallback_note}"
-        "   - En Windows PowerShell (`pwsh`), si usas ruta absoluta con espacios sin `gtm` en el `PATH`, antepón `& ` (`& \"<GTM_DIR>\\lanzador.cmd\" exec -- <comando>`).\n"
+        f"{win_shell_note}"
         "   - Si hay GitHub App configurada y no hay sesión activa, `exec` deduce automáticamente el repo desde `origin`, la instalación coincidente y el permiso mínimo (`contents=read` para pull/fetch/clone, `contents=write` para push, `contents=write,pull_requests=write` para `gh pr create`), usa un token efímero en memoria y lo revoca al terminar.\n"
         "3. Si devuelve `CONFIG_ERROR` (sin GitHub App ni sesión) o `403` (faltan permisos):\n"
         f"   - Si el usuario tiene GitHub App configurada, usa `{launcher} exec --auto-app --write -- <comando>` (o `--pr` / `--read`), o bien `{launcher} app token --write --save-session` (deduce `--repo` e `--installation-id` del repo actual).\n"
@@ -110,7 +130,7 @@ def _skill_markdown(launcher: str, fallback_launcher: str | None = None, version
     )
 
 
-def _agent_spec(agent: str, home: Path) -> dict:
+def _agent_spec(agent: str, home: Path, use_host_env: bool = True) -> dict:
     if agent == "antigravity":
         base = home / ".gemini"
         return {
@@ -144,13 +164,24 @@ def _agent_spec(agent: str, home: Path) -> dict:
             "format": "cursor-skill-mdc",
         }
     if agent == "opencode":
-        xdg = Path(os.environ.get("XDG_CONFIG_HOME", str(home / ".config")))
+        xdg = Path(os.environ.get("XDG_CONFIG_HOME", str(home / ".config"))) if use_host_env else (home / ".config")
         base = xdg / "opencode"
         if not base.exists() and (home / ".opencode").exists():
             base = home / ".opencode"
+        extra_probe_dirs: list[Path] = [
+            home / ".config" / "opencode",
+            home / ".opencode",
+            home / ".local" / "share" / "opencode",
+        ]
+        if use_host_env and os.name == "nt":
+            for env_var in ("APPDATA", "LOCALAPPDATA"):
+                raw_env = os.environ.get(env_var)
+                if raw_env:
+                    extra_probe_dirs.append(Path(raw_env) / "opencode")
         return {
             "agent": agent,
             "base_dir": base,
+            "probe_dirs": extra_probe_dirs,
             "install_dir": base / "skills" / "github-token-manager",
             "format": "skill-md",
         }
@@ -188,14 +219,16 @@ def _read_installed_version(install_dir: Path, fmt: str) -> str | None:
 
 def detect_agent_targets(home: Path | None = None) -> list[dict]:
     """Inspecciona el estado de detección, instalación y versión de cada agente."""
+    use_host_env = home is None
     root_home = home or Path.home()
     items: list[dict] = []
     for agent in SUPPORTED_AGENTS:
-        spec = _agent_spec(agent, root_home)
+        spec = _agent_spec(agent, root_home, use_host_env=use_host_env)
         base_dir: Path = spec["base_dir"]
         install_dir: Path = spec["install_dir"]
+        probe_dirs: list[Path] = spec.get("probe_dirs") or [base_dir]
         try:
-            detected = base_dir.is_dir()
+            detected = base_dir.is_dir() or any(p.is_dir() for p in probe_dirs)
             installed = (
                 (install_dir / "plugin.json").is_file()
                 if spec["format"] == "antigravity-plugin"
@@ -227,12 +260,18 @@ def install_agent_integration(
     custom_dir: str | None = None,
 ) -> dict:
     """Instala el plugin o skill adaptado al agente y sistema operativo."""
+    use_host_env = home is None
     root_home = home or Path.home()
-    spec = _agent_spec(agent, root_home)
+    spec = _agent_spec(agent, root_home, use_host_env=use_host_env)
     install_dir = Path(custom_dir).expanduser().resolve() if custom_dir else spec["install_dir"]
-    launcher = _launcher_command(project_root)
-    fallback = _fallback_launcher_command(project_root)
-    skill_text = _skill_markdown(launcher, fallback_launcher=fallback, version=__version__)
+    launcher = _launcher_command(project_root, agent=agent)
+    fallback = _fallback_launcher_command(project_root, agent=agent)
+    skill_text = _skill_markdown(
+        launcher,
+        fallback_launcher=fallback,
+        version=__version__,
+        project_root=project_root,
+    )
 
     if spec["format"] == "antigravity-plugin":
         skill_dir = install_dir / "skills" / "github-token-manager"
@@ -280,9 +319,9 @@ def uninstall_agent_integration(
     home: Path | None = None,
     custom_dir: str | None = None,
 ) -> dict:
-    """Elimina el plugin o skill instalado para el agente indicado."""
+    use_host_env = home is None
     root_home = home or Path.home()
-    spec = _agent_spec(agent, root_home)
+    spec = _agent_spec(agent, root_home, use_host_env=use_host_env)
     install_dir = Path(custom_dir).expanduser().resolve() if custom_dir else spec["install_dir"]
     removed = False
     if install_dir.exists():

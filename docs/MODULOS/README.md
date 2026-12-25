@@ -10,6 +10,7 @@ Implementadas las fases F0, F1, sesión OAuth (ADR-0005), almacenamiento seguro 
 
 | Ruta | Responsabilidad | Estado |
 |---|---|---|
+| `dependencias.py` | Registro canonico de constantes, overrides `GTM_*`, URLs oficiales, timeouts, artefactos de runtime portable (SHA-256) y metadatos de herramientas externas | Implementado |
 | `domain/models.py` | Modelos puros (`SystemInfo`) | Implementado |
 | `errors.py` | Errores tipados y códigos de salida 0-8 | Implementado |
 | `application/ports.py` | Puertos abstractos (`SystemInfoProvider`, `SessionStore`, `InstallationTokenCache`, `GitHubApiClient`, `OAuthDeviceFlow`) | Implementado |
@@ -22,10 +23,11 @@ Implementadas las fases F0, F1, sesión OAuth (ADR-0005), almacenamiento seguro 
 | `infrastructure/session_store.py` | [Ficha técnica](session_store.md) — DPAPI / `0600`, caché F2 y perfiles | Implementado (ADR-0006) |
 | `infrastructure/storage.py` | Configuración JSON (con `oauth_client_id` y perfiles) y carga de clave PEM | Implementado |
 | `infrastructure/tools.py` | Detección de `git`/`gh`/`python` y verificación SHA-256 | Implementado |
-| `presentation/cli.py` y `presentation/menu.py` | [Ficha técnica](cli_y_menu.md) — CLI JSON `gtm/v1` y menú interactivo | Implementado |
+| `infrastructure/web_guide.py` | Servidor HTTP local en `127.0.0.1` con guia interactiva, proteccion CSRF y assets separados en `recursos/web/` (`gtm.css`, `gtm.js`, `inicio.html`) | Implementado |
+| `presentation/cli.py`, `presentation/menu.py` y `presentation/inicio.py` | [Ficha técnica](cli_y_menu.md) — CLI JSON `gtm/v1`, menú interactivo y consola informativa inicial | Implementado |
 | `__main__.py` | Raíz de composición con soporte `--profile` | Implementado |
 
-Pendientes: descarga automática del runtime embebido (`runtime/`) e instalador automático de `gh`.
+Pendientes: instalador automático de `gh`.
 
 ## Cómo documentar un módulo
 

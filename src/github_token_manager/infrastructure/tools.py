@@ -13,6 +13,7 @@ import urllib.request
 import zipfile
 from pathlib import Path
 
+from github_token_manager.dependencias import DOWNLOAD_TIMEOUT_SECONDS, USER_AGENT, is_allowed_url
 from github_token_manager.errors import NetworkError, UsageError
 
 
@@ -94,7 +95,7 @@ def download_and_install(
     """Descarga un artefacto, verifica su SHA-256 y lo instala en `binarios/` o `runtime/`."""
     if target not in ("binarios", "runtime"):
         raise UsageError("INVALID_ARGUMENT", "El destino debe ser 'binarios' o 'runtime'")
-    if not url.startswith(("https://", "http://127.0.0.1", "http://localhost")):
+    if not is_allowed_url(url):
         raise UsageError("INVALID_ARGUMENT", "Solo se permiten descargas HTTPS (o localhost en pruebas)")
 
     downloads_dir = project_root / "datos" / "descargas"
@@ -103,8 +104,8 @@ def download_and_install(
     staged = downloads_dir / name
 
     try:
-        request = urllib.request.Request(url, headers={"User-Agent": "github-token-manager/0.1.0"})
-        with urllib.request.urlopen(request, timeout=30) as response:
+        request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
+        with urllib.request.urlopen(request, timeout=DOWNLOAD_TIMEOUT_SECONDS) as response:
             staged.write_bytes(response.read())
     except (urllib.error.URLError, TimeoutError, OSError) as exc:
         staged.unlink(missing_ok=True)

@@ -15,14 +15,22 @@ import urllib.request
 import webbrowser
 from pathlib import Path
 
+from github_token_manager.dependencias import (
+    GITHUB_API_BASE,
+    GITHUB_APP_NEW_URL,
+    GITHUB_REPO_URL,
+    HTTP_TIMEOUT_SECONDS,
+    USER_AGENT,
+)
 from github_token_manager.errors import AuthError, NetworkError, UsageError
 from github_token_manager.infrastructure.pem_store import seal_pem
+from github_token_manager.infrastructure.web_guide import _render_template
 
 
 def build_app_manifest(
     app_name: str,
     redirect_url: str,
-    base_url: str = "https://github.com/Ydalgo/GitHub-Token-Manager",
+    base_url: str = GITHUB_REPO_URL,
 ) -> dict:
     """Construye el manifiesto oficial de GitHub App con permisos mínimos por proyecto."""
     clean_name = app_name.strip() or "gtm-proyecto"
@@ -41,7 +49,7 @@ def build_app_manifest(
     }
 
 
-def exchange_manifest_code(code: str, api_base: str = "https://api.github.com", timeout: int = 15) -> dict:
+def exchange_manifest_code(code: str, api_base: str = GITHUB_API_BASE, timeout: int = HTTP_TIMEOUT_SECONDS) -> dict:
     """Intercambia el código temporal del App Manifest por App ID y clave PEM."""
     clean = code.strip()
     if not clean:
@@ -53,7 +61,7 @@ def exchange_manifest_code(code: str, api_base: str = "https://api.github.com", 
         method="POST",
         headers={
             "Accept": "application/vnd.github+json",
-            "User-Agent": "GitHub-Token-Manager",
+            "User-Agent": USER_AGENT,
         },
     )
     try:
@@ -109,16 +117,12 @@ def save_manifest_credentials(
     }
 
 
-def run_manifest_wizard(
+def start_manifest_wizard_session(
     app_name: str,
     config_dir: str | Path,
     profile: str = "default",
-    open_browser=webbrowser.open,
-    notify=None,
-    timeout_seconds: int = 180,
 ) -> dict:
-    """Levanta un servidor local efímero para crear la GitHub App con 1 clic."""
-    notify_fn = notify or (lambda _msg: None)
+    """Inicia el servidor efimero del App Manifest sin abrir otro proceso de navegador."""
     result_box: dict = {}
     error_box: list[Exception] = []
     done_event = threading.Event()
@@ -133,14 +137,12 @@ def run_manifest_wizard(
                 port = self.server.server_port
                 manifest = build_app_manifest(app_name, f"http://127.0.0.1:{port}/callback")
                 escaped = html.escape(json.dumps(manifest), quote=True)
-                page = (
-                    "<!doctype html><html><meta charset='utf-8'><body>"
-                    "<h3>Redirigiendo a GitHub para crear tu GitHub App...</h3>"
-                    "<form id='f' action='https://github.com/settings/apps/new' method='post'>"
-                    f"<input type='hidden' name='manifest' value='{escaped}'>"
-                    "<button type='submit'>Continuar en GitHub</button>"
-                    "</form><script>document.getElementById('f').submit();</script>"
-                    "</body></html>"
+                page = _render_template(
+                    "manifest_redirect.html",
+                    {
+                        "{{ACTION_URL}}": html.escape(GITHUB_APP_NEW_URL, quote=True),
+                        "{{MANIFEST_ESCAPED}}": escaped,
+                    },
                 ).encode("utf-8")
                 self.send_response(200)
                 self.send_header("Content-Type", "text/html; charset=utf-8")
@@ -156,20 +158,22 @@ def run_manifest_wizard(
                     converted = exchange_manifest_code(code)
                     saved = save_manifest_credentials(converted, config_dir, profile=profile)
                     result_box.update(saved)
-                    body = (
-                        "<!doctype html><html><meta charset='utf-8'><body>"
-                        "<h2>GitHub App configurada correctamente</h2>"
-                        "<p>Ya puedes cerrar esta pestaña y volver a GitHub Token Manager.</p>"
-                        "</body></html>"
+                    body = _render_template(
+                        "manifest_resultado.html",
+                        {
+                            "{{TITLE}}": "GitHub App configurada correctamente",
+                            "{{MESSAGE}}": "Ya puedes cerrar esta pestaña y volver a GitHub Token Manager.",
+                        },
                     ).encode("utf-8")
                     self.send_response(200)
                 except Exception as exc:
                     error_box.append(exc)
-                    body = (
-                        "<!doctype html><html><meta charset='utf-8'><body>"
-                        "<h2>No se pudo completar la configuracion</h2>"
-                        "<p>Revisa el mensaje de error en la terminal.</p>"
-                        "</body></html>"
+                    body = _render_template(
+                        "manifest_resultado.html",
+                        {
+                            "{{TITLE}}": "No se pudo completar la configuracion",
+                            "{{MESSAGE}}": "Revisa el mensaje de error en GitHub Token Manager.",
+                        },
                     ).encode("utf-8")
                     self.send_response(400)
                 self.send_header("Content-Type", "text/html; charset=utf-8")
@@ -186,8 +190,32 @@ def run_manifest_wizard(
     port = server.server_port
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
+    return {
+        "start_url": f"http://127.0.0.1:{port}/",
+        "done_event": done_event,
+        "result_box": result_box,
+        "error_box": error_box,
+        "server": server,
+    }
+
+
+def run_manifest_wizard(
+    app_name: str,
+    config_dir: str | Path,
+    profile: str = "default",
+    open_browser=webbrowser.open,
+    notify=None,
+    timeout_seconds: int = 180,
+) -> dict:
+    """Levanta un servidor local efímero para crear la GitHub App con 1 clic."""
+    notify_fn = notify or (lambda _msg: None)
+    session = start_manifest_wizard_session(app_name, config_dir, profile=profile)
+    server = session["server"]
+    done_event = session["done_event"]
+    result_box = session["result_box"]
+    error_box = session["error_box"]
     try:
-        start_url = f"http://127.0.0.1:{port}/"
+        start_url = session["start_url"]
         notify_fn(f"Abre en tu navegador para crear la GitHub App (1 clic): {start_url}")
         if open_browser is not None:
             try:

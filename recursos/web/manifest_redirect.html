@@ -1,0 +1,15 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <title>GitHub Token Manager — Redirigiendo a GitHub</title>
+</head>
+<body>
+  <h3>Redirigiendo a GitHub para crear tu GitHub App...</h3>
+  <form id="f" action="{{ACTION_URL}}" method="post">
+    <input type="hidden" name="manifest" value="{{MANIFEST_ESCAPED}}">
+    <button type="submit">Continuar en GitHub</button>
+  </form>
+  <script>document.getElementById("f").submit();</script>
+</body>
+</html>

@@ -15,10 +15,11 @@ import sys
 from pathlib import Path
 
 from github_token_manager.application.ports import SystemInfoProvider
+from github_token_manager.dependencias import APP_DIR_NAME
 from github_token_manager.domain.models import SystemInfo
 
-# Nombre del directorio de aplicación para las rutas locales.
-_APP_DIR = "github-token-manager"
+# Nombre del directorio de aplicación para las rutas locales (fuente única).
+_APP_DIR = APP_DIR_NAME
 
 
 def _default_dirnames() -> tuple[str, str]:

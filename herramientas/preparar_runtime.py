@@ -15,22 +15,34 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
+from github_token_manager.dependencias import get_runtime_artifact  # noqa: E402
 from github_token_manager.infrastructure.tools import download_and_install  # noqa: E402
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Descarga e instala runtime portable de Python verificado por SHA-256")
-    parser.add_argument("--url", required=True, help="URL HTTPS oficial del paquete Python embeddable / standalone")
-    parser.add_argument("--sha256", required=True, help="Resumen SHA-256 esperado (64 caracteres hex)")
+    parser.add_argument("--runtime", default="windows-amd64", help="Clave en dependencias.py (defecto: windows-amd64)")
+    parser.add_argument("--url", help="URL HTTPS oficial alternativa del paquete Python embeddable / standalone")
+    parser.add_argument("--sha256", help="Resumen SHA-256 esperado (64 caracteres hex)")
     parser.add_argument("--filename", help="Nombre alternativo del archivo descargado")
     args = parser.parse_args(argv)
 
+    if args.url and args.sha256:
+        url = args.url
+        sha256 = args.sha256
+        filename = args.filename
+    else:
+        artifact = get_runtime_artifact(args.runtime)
+        url = args.url or artifact.url
+        sha256 = args.sha256 or artifact.sha256
+        filename = args.filename or artifact.filename
+
     result = download_and_install(
-        args.url,
-        args.sha256,
+        url,
+        sha256,
         ROOT,
         target="runtime",
-        filename=args.filename,
+        filename=filename,
     )
     # Python embeddable en Windows usa `python*._pth` e ignora PYTHONPATH si no se incluye `../../src`.
     # Mantenemos `#import site` desactivado para aislar el runtime embebido del sistema (ADR-0002).

@@ -14,6 +14,12 @@ import urllib.error
 import urllib.request
 
 from github_token_manager.application.ports import GitHubApiClient
+from github_token_manager.dependencias import (
+    GITHUB_API_BASE,
+    GITHUB_API_VERSION,
+    HTTP_TIMEOUT_SECONDS,
+    USER_AGENT,
+)
 from github_token_manager.errors import (
     AuthError,
     ForbiddenError,
@@ -21,15 +27,11 @@ from github_token_manager.errors import (
     NetworkError,
 )
 
-_USER_AGENT = "github-token-manager/0.1.0"
-_API_VERSION = "2022-11-28"
-_TIMEOUT_SECONDS = 15
-
 
 class UrllibGitHubApiClient(GitHubApiClient):
     """Cliente REST mínimo para las operaciones de GitHub Apps."""
 
-    def __init__(self, base_url: str = "https://api.github.com", timeout_seconds: int = _TIMEOUT_SECONDS) -> None:
+    def __init__(self, base_url: str = GITHUB_API_BASE, timeout_seconds: int = HTTP_TIMEOUT_SECONDS) -> None:
         self._base_url = base_url.rstrip("/")
         self._timeout = timeout_seconds
 
@@ -86,8 +88,8 @@ class UrllibGitHubApiClient(GitHubApiClient):
         headers = {
             "Authorization": f"Bearer {jwt}",
             "Accept": "application/vnd.github+json",
-            "X-GitHub-Api-Version": _API_VERSION,
-            "User-Agent": _USER_AGENT,
+            "X-GitHub-Api-Version": GITHUB_API_VERSION,
+            "User-Agent": USER_AGENT,
         }
         data: bytes | None = None
         if payload is not None:

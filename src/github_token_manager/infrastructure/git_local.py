@@ -4,12 +4,24 @@
 
 from __future__ import annotations
 
+import json
 import os
+import re
+import shutil
 import subprocess
+import urllib.error
+import urllib.request
 from pathlib import Path
 
-from github_token_manager.errors import UsageError
-from github_token_manager.infrastructure.tools import detect_tool, download_and_install
+from github_token_manager.dependencias import (
+    GIT_FOR_WINDOWS_RELEASES_API,
+    HTTP_TIMEOUT_SECONDS,
+    INSTALLER_TIMEOUT_SECONDS,
+    USER_AGENT,
+    is_allowed_url,
+)
+from github_token_manager.errors import NetworkError, UsageError
+from github_token_manager.infrastructure.tools import detect_tool, download_and_install, verify_sha256
 
 
 def check_git_installation(project_root: Path) -> dict:
@@ -153,6 +165,147 @@ def install_git_optional(
         target="binarios",
         filename=filename,
     )
+
+
+def _extract_sha256_from_release_body(body: str, asset_name: str) -> str | None:
+    """Extrae el SHA-256 de 64 hex del cuerpo oficial de la release de git-for-windows."""
+    escaped = re.escape(asset_name)
+    patterns = (
+        rf"{escaped}\s*\|\s*([0-9a-fA-F]{{64}})",
+        rf"([0-9a-fA-F]{{64}})\s+\*?\s*{escaped}",
+        rf"{escaped}.*?([0-9a-fA-F]{{64}})",
+    )
+    for pattern in patterns:
+        match = re.search(pattern, body)
+        if match:
+            return match.group(1).lower()
+    return None
+
+
+def fetch_latest_git_windows_release(
+    api_url: str = GIT_FOR_WINDOWS_RELEASES_API,
+    timeout: int = HTTP_TIMEOUT_SECONDS,
+) -> dict:
+    """Consulta de forma segura la ultima release oficial de Git for Windows y sus SHA-256."""
+    if not is_allowed_url(api_url):
+        raise UsageError("INVALID_ARGUMENT", "Solo se permiten consultas HTTPS oficiales")
+    req = urllib.request.Request(
+        api_url,
+        headers={
+            "Accept": "application/vnd.github+json",
+            "User-Agent": USER_AGENT,
+        },
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            data = json.loads(resp.read().decode("utf-8", errors="replace"))
+    except (urllib.error.URLError, TimeoutError, OSError, json.JSONDecodeError) as exc:
+        raise NetworkError(f"No se pudo consultar la ultima version de Git ({type(exc).__name__})") from exc
+
+    body = str(data.get("body") or "")
+    assets = data.get("assets") or []
+    installer: dict | None = None
+    portable: dict | None = None
+
+    for asset in assets:
+        name = str(asset.get("name") or "")
+        url = str(asset.get("browser_download_url") or "")
+        if not is_allowed_url(url):
+            continue
+        if re.fullmatch(r"Git-[^/]+-64-bit\.exe", name):
+            sha = _extract_sha256_from_release_body(body, name)
+            if sha:
+                installer = {"name": name, "url": url, "sha256": sha}
+        elif re.fullmatch(r"MinGit-[^/]+-64-bit\.zip", name):
+            sha = _extract_sha256_from_release_body(body, name)
+            if sha:
+                portable = {"name": name, "url": url, "sha256": sha}
+
+    if not installer and not portable:
+        raise UsageError(
+            "CONFIG_ERROR",
+            "La release oficial de Git no incluye instalador verificable por SHA-256",
+        )
+    return {
+        "version": str(data.get("tag_name") or "latest"),
+        "installer": installer,
+        "portable": portable,
+    }
+
+
+def auto_install_git_windows(
+    project_root: Path,
+    api_url: str = GIT_FOR_WINDOWS_RELEASES_API,
+    runner=subprocess.run,
+) -> dict:
+    """Descarga, verifica SHA-256 e instala silenciosamente la ultima version oficial de Git."""
+    release = fetch_latest_git_windows_release(api_url=api_url)
+    installer = release.get("installer")
+    portable = release.get("portable")
+
+    if installer:
+        downloads_dir = project_root / "datos" / "descargas"
+        temp_dir = downloads_dir / "tmp"
+        downloads_dir.mkdir(parents=True, exist_ok=True)
+        temp_dir.mkdir(parents=True, exist_ok=True)
+        exe_path = downloads_dir / installer["name"]
+        try:
+            req = urllib.request.Request(
+                installer["url"],
+                headers={"User-Agent": USER_AGENT},
+            )
+            with urllib.request.urlopen(req, timeout=INSTALLER_TIMEOUT_SECONDS) as resp:
+                exe_path.write_bytes(resp.read())
+            verify_sha256(exe_path, installer["sha256"])
+            run_env = os.environ.copy()
+            run_env["TEMP"] = str(temp_dir)
+            run_env["TMP"] = str(temp_dir)
+            proc = runner(
+                [
+                    str(exe_path),
+                    "/VERYSILENT",
+                    "/SUPPRESSMSGBOXES",
+                    "/NORESTART",
+                    "/NOCANCEL",
+                    "/SP-",
+                    "/CURRENTUSER",
+                ],
+                capture_output=True,
+                text=True,
+                timeout=180,
+                env=run_env,
+            )
+            if proc.returncode == 0:
+                return {
+                    "installed": True,
+                    "mode": "system-silent",
+                    "version": release["version"],
+                    "artifact": installer["name"],
+                    "sha256": installer["sha256"],
+                    "verified": True,
+                }
+        except (OSError, subprocess.SubprocessError, urllib.error.URLError, TimeoutError):
+            pass
+        finally:
+            exe_path.unlink(missing_ok=True)
+            shutil.rmtree(temp_dir, ignore_errors=True)
+
+    if portable:
+        res = download_and_install(
+            url=portable["url"],
+            expected_sha256=portable["sha256"],
+            project_root=project_root,
+            target="binarios",
+            filename=portable["name"],
+        )
+        return {
+            "installed": True,
+            "mode": "portable-binarios",
+            "version": release["version"],
+            **res,
+        }
+
+    raise UsageError("CONFIG_ERROR", "No se pudo completar la instalacion silenciosa de Git")
 
 
 def get_git_remote_url(repo_dir: str | None = None, remote: str = "origin", git_bin: str = "git") -> str | None:

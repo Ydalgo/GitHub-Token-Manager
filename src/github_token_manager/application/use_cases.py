@@ -977,7 +977,16 @@ class ToolsStatusUseCase:
         runtime_dir = self._root / "runtime"
         binarios_dir = self._root / "binarios"
         tools = {
-            "git": self._detector("git", None),
+            "git": self._detector(
+                "git",
+                [
+                    binarios_dir / "cmd" / "git.exe",
+                    binarios_dir / "git" / "cmd" / "git.exe",
+                    binarios_dir / "bin" / "git",
+                    Path("C:/Program Files/Git/cmd/git.exe"),
+                    Path("C:/Program Files (x86)/Git/cmd/git.exe"),
+                ],
+            ),
             "gh": self._detector("gh", [binarios_dir / "gh.exe", binarios_dir / "gh"]),
             "python": self._detector("python", [runtime_dir / "python" / "python.exe", runtime_dir / "python" / "bin" / "python3"]),
         }

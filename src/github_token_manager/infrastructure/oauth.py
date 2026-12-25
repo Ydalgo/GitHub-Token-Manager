@@ -16,15 +16,14 @@ import urllib.parse
 import urllib.request
 
 from github_token_manager.application.ports import OAuthDeviceFlow
+from github_token_manager.dependencias import GITHUB_WEB_BASE, OAUTH_TIMEOUT_SECONDS, USER_AGENT
 from github_token_manager.errors import AuthError, InternalError, NetworkError
-
-_USER_AGENT = "github-token-manager/0.1.0"
 
 
 class GitHubOAuthDeviceFlow(OAuthDeviceFlow):
     """Cliente de device flow contra los endpoints de login de GitHub."""
 
-    def __init__(self, base_url: str = "https://github.com", timeout_seconds: int = 20) -> None:
+    def __init__(self, base_url: str = GITHUB_WEB_BASE, timeout_seconds: int = OAUTH_TIMEOUT_SECONDS) -> None:
         self._base_url = base_url.rstrip("/")
         self._timeout = timeout_seconds
 
@@ -41,7 +40,7 @@ class GitHubOAuthDeviceFlow(OAuthDeviceFlow):
         return self._post_form("/login/oauth/access_token", data)
 
     def _post_form(self, path: str, data: bytes) -> dict:
-        headers = {"User-Agent": _USER_AGENT, "Accept": "application/json"}
+        headers = {"User-Agent": USER_AGENT, "Accept": "application/json"}
         request = urllib.request.Request(self._base_url + path, data=data, headers=headers, method="POST")
         try:
             with urllib.request.urlopen(request, timeout=self._timeout) as response:

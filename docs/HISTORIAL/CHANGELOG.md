@@ -2,6 +2,33 @@
 
 Registro cronológico inverso de los cambios relevantes del proyecto. El resumen de cambios se mantiene en el [CHANGELOG.md](../../CHANGELOG.md) de la raíz.
 
+## 2026-12-25 — Saneamiento DRY, registro canonico `dependencias.py` y separacion de CSS/JS/HTML
+
+| Área | Cambio | Estado |
+|---|---|---|
+| Registro canonico (`dependencias.py`) | Creado `src/github_token_manager/dependencias.py` como fuente unica de version (`0.2.0`), `USER_AGENT`, URLs oficiales con overrides `GTM_*`, timeouts, validacion `is_allowed_url()`, artefacto portable de Python (`windows-amd64` con SHA-256) y metadatos de herramientas externas, consultable tambien via `--json` | Implementado |
+| Reutilizacion y eliminacion de deriva | Eliminada la deriva de `User-Agent` (`0.1.0` vs `0.2.0` vs `GitHub-Token-Manager`) en `github_api.py`, `oauth.py`, `tools.py`, `git_local.py` y `app_manifest.py`; centralizado `APP_DIR_NAME` en `platform.py`, `APP_VERSION` en `__init__.py` y `get_runtime_artifact()` en `herramientas/preparar_runtime.py` | Implementado |
+| Assets web (`recursos/web/`) | Extraidos estilos CSS, logica JS y plantillas HTML embebidas en `web_guide.py` y `app_manifest.py` hacia `recursos/web/gtm.css`, `recursos/web/gtm.js`, `recursos/web/inicio.html`, `recursos/web/manifest_redirect.html` y `recursos/web/manifest_resultado.html`, servidos en `/static/gtm.css` y `/static/gtm.js` | Implementado |
+| Pruebas | Añadida suite `tests/unit/test_dependencias.py` (6 pruebas anti-deriva de version, `User-Agent`, SHA-256, `asegurar_python.ps1` y assets web separados) y actualizada `tests/unit/test_inicio.py` | En verde |
+
+## 2026-12-19 — Instalacion de Git sin bloqueo en Temp, App existente en guia web y soporte OpenCode en Windows
+
+| Área | Cambio | Estado |
+|---|---|---|
+| Instalador Git Windows (`git_local.py`) | `auto_install_git_windows()` redirige `TEMP`/`TMP` a `datos/descargas/tmp` y añade `/SUPPRESSMSGBOXES` y `/CURRENTUSER` al instalador Inno Setup para evitar `Error 5: Acceso denegado` en `AppData\Local\Temp` y caer en silencio al modo `portable-binarios` si falla | Implementado |
+| Guía web (`web_guide.py`) | Paso 2 muestra aviso cuando ya hay configuración guardada y añade desplegable para conectar una GitHub App existente (`POST /api/setup/existing` con `app_id` + `.pem`) o importar clave cifrada (`POST /api/setup/import` con `.gtmpem`) | Implementado |
+| Integración OpenCode (`agent_integrator.py`) | Ampliada detección de carpetas de OpenCode en Windows (`.config/opencode`, `.opencode`, `.local/share/opencode`, `APPDATA`/`LOCALAPPDATA`) y corregido el comando fallback en `SKILL.md` para no anteponer `& ` (exclusivo de PowerShell) en agentes `cmd.exe`/`bash` como OpenCode | Implementado |
+| Pruebas | Añadidas 3 pruebas unitarias en `test_inicio.py` y `test_agent_integrator.py` (10 pruebas ejecutadas en verde) | En verde |
+
+## 2026-12-19 — Arranque autónomo sin Python previo, consola informativa que no se cierra y guía web autohospedada
+
+| Área | Cambio | Estado |
+|---|---|---|
+| Lanzadores (`lanzador.cmd`, `lanzador.sh`, `asegurar_python.ps1`) | `lanzador.cmd` prioriza `runtime\python\python.exe`, ignora el stub de Microsoft Store y descarga automáticamente Python 3.12.10 embebido oficial verificado por SHA-256 (`4acbed6d...`) si falta Python en el equipo; al lanzarse sin parámetros ejecuta `inicio` y usa `pause` en errores para no cerrar la ventana en silencio | Implementado |
+| Guía web autohospedada (`web_guide.py`) | Servidor HTTP local en `127.0.0.1` con página paso a paso para principiantes (estado de Python/Git/App/sesión, asistente GitHub App en 1 clic, diagnóstico e integración de editores IA) y protección CSRF (`X-GTM-Token`) | Implementado |
+| Consola de inicio (`inicio.py`, `cli.py`, `__main__.py`) | Nuevo subcomando `gtm inicio` (`--no-browser`) que abre la guía web local y mantiene una consola informativa en español hasta que el usuario decide salir | Implementado |
+| Pruebas | `tests/unit/test_inicio.py` (3 pruebas de servidor web local, CSRF, consola `inicio` y lanzadores) | En verde |
+
 ## 2026-12-15 — Autoactualizador (`gtm update`), visibilidad de versión (`gtm version`) y detección de desfase en extensiones
 
 | Área | Cambio | Estado |

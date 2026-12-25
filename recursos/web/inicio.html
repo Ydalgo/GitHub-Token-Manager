@@ -1,0 +1,135 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>GitHub Token Manager — Guia inicial</title>
+  <link rel="stylesheet" href="/static/gtm.css">
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <h1>GitHub Token Manager (GTM)</h1>
+      <p><strong>Asistente local paso a paso.</strong> Esta pagina funciona dentro de tu propio ordenador (no envia tus claves a ningun servidor externo). Sistema detectado: <strong>{{OS_NAME}}</strong>.</p>
+      <p><strong>Carpeta donde se guardan tus claves y configuracion (puedes cambiarla cuando quieras):</strong></p>
+      <div class="row">
+        <input id="cfg-dir-input" type="text" value="{{CFG_DIR}}" aria-label="Carpeta de configuracion">
+        <button onclick="gtm.saveConfigDir()">Cambiar carpeta</button>
+        <button class="secondary" onclick="gtm.usePortableDir()">Usar carpeta portable del proyecto</button>
+      </div>
+      <div id="out-cfg" class="output"></div>
+      <div class="note">
+        <strong>Sobre cerrar esta ventana:</strong> Si cierras solo la pestaña del navegador, el programa sigue abierto en la consola esperando por ti. Para cerrar todo por completo, usa el boton rojo <strong>"Cerrar programa completo"</strong> al final de la pagina o escribe <code>0</code> en la consola.
+      </div>
+    </header>
+
+    <section class="grid" aria-label="Estado del equipo">
+      <div class="stat">
+        <div class="stat-title">1. Motor Python</div>
+        <div class="stat-val">Python {{PY_VER}}</div>
+        {{PY_BADGE}}
+      </div>
+      <div class="stat">
+        <div class="stat-title">2. Programa Git</div>
+        <div class="stat-val" id="git-val">{{GIT_VER}}</div>
+        <span id="git-badge">{{GIT_BADGE}}</span>
+        <div style="margin-top:10px;">
+          <button id="btn-install-git-card" style="display:{{GIT_INSTALL_DISPLAY}};" onclick="gtm.installGit()">Instalar Git automaticamente</button>
+        </div>
+      </div>
+      <div class="stat">
+        <div class="stat-title">3. Configuracion GitHub App</div>
+        <div class="stat-val" id="cfg-val">{{CFG_VAL}}</div>
+        <span id="cfg-badge">{{CFG_BADGE}}</span>
+      </div>
+      <div class="stat">
+        <div class="stat-title">4. Sesion temporal</div>
+        <div class="stat-val" id="ses-val">{{SES_VAL}}</div>
+        <span id="ses-badge">{{SES_BADGE}}</span>
+      </div>
+    </section>
+
+    <section class="step">
+      <h2>Paso 1 — Tener cuenta en GitHub y el programa Git</h2>
+      <p>GitHub Token Manager crea llaves temporales que caducan solas para trabajar con GitHub sin guardar contraseñas fijas.</p>
+      <ol>
+        <li>Si no tienes cuenta en GitHub, entra en <a class="btn-link" href="https://github.com/signup" target="_blank" rel="noopener">github.com/signup</a> y crea una gratis.</li>
+        <li>Si arriba pone <strong>"Falta instalar"</strong> en Git, pulsa el boton de abajo: descargara la ultima version oficial verificando su firma SHA-256 y la instalara en silencio.</li>
+      </ol>
+      <div class="row">
+        <button id="btn-install-git-step" onclick="gtm.installGit()">Descargar e instalar ultima version de Git</button>
+      </div>
+      <div id="out-git" class="output"></div>
+    </section>
+
+    <section class="step">
+      <h2>Paso 2 — Crear o conectar tu GitHub App</h2>
+      {{CONFIGURED_NOTE}}
+      <p>Necesitas una "GitHub App" personal en tu cuenta. Si es tu primera vez, este boton abre GitHub en tu mismo navegador y guarda la llave cifrada automaticamente:</p>
+      <ol>
+        <li>Escribe un nombre corto debajo (por ejemplo: <code>{{DEFAULT_APP_NAME}}</code>).</li>
+        <li>Pulsa el boton azul <strong>Crear GitHub App en GitHub</strong>.</li>
+        <li>Se abrira una nueva pestaña en este mismo navegador. Pulsa el boton verde <strong>Create GitHub App</strong> y vuelve aqui.</li>
+      </ol>
+      <div class="row">
+        <input id="app-name" type="text" value="{{DEFAULT_APP_NAME}}" aria-label="Nombre de tu GitHub App">
+        <button id="btn-setup" onclick="gtm.runSetup()">Crear GitHub App en GitHub (1 clic)</button>
+      </div>
+      <div id="setup-link-box" style="margin-top:10px; display:none;">
+        <a id="setup-manual-link" class="btn-link" href="#" target="_blank" rel="noopener">Abrir GitHub manualmente si el navegador bloqueo la pestaña</a>
+      </div>
+      <details style="margin-top:14px;">
+        <summary>¿Ya tienes una GitHub App creada? Conectar App existente o importar clave</summary>
+        <p style="margin-top:8px;">Si ya creaste tu App antes en GitHub (o tienes su clave cifrada <code>.gtmpem</code> de otro ordenador), conectala aqui sin crear una nueva:</p>
+        <div class="row">
+          <input id="existing-app-id" type="text" placeholder="App ID (ej: 123456)" aria-label="App ID existente">
+          <input id="existing-key-path" type="text" placeholder="Ruta al archivo .pem (ej: C:\ruta\mi-app.pem)" aria-label="Ruta al archivo PEM">
+          <button class="secondary" onclick="gtm.runSetupExisting()">Conectar App existente</button>
+        </div>
+        <div class="row">
+          <input id="import-key-path" type="text" placeholder="Ruta al archivo .gtmpem exportado" aria-label="Ruta al archivo cifrado">
+          <input id="import-passphrase" type="password" placeholder="Frase de paso de la clave" aria-label="Frase de paso">
+          <button class="secondary" onclick="gtm.runSetupImport()">Importar clave cifrada</button>
+        </div>
+      </details>
+      <div id="out-setup" class="output"></div>
+    </section>
+
+    <section class="step">
+      <h2>Paso 3 — Dar permiso a tu App sobre tus repositorios</h2>
+      <p>Una vez creada la App en el Paso 2, indicale a GitHub en que repositorios puede trabajar:</p>
+      <ol>
+        <li>En la pagina de tu App en GitHub, haz clic en <strong>Install App</strong> (menu izquierdo).</li>
+        <li>Pulsa <strong>Install</strong> junto a tu usuario.</li>
+        <li>Elige <strong>All repositories</strong> o <strong>Only select repositories</strong> y pulsa el boton verde <strong>Install</strong>.</li>
+      </ol>
+    </section>
+
+    <section class="step">
+      <h2>Paso 4 — Comprobar diagnostico y conectar editores de IA</h2>
+      <p>Comprueba tu configuracion o instala el conector de GTM en los editores de IA detectados (Antigravity, Claude, Codex, Cursor, OpenCode).</p>
+      <div class="row">
+        <button onclick="gtm.runDoctor()">Ejecutar diagnostico completo</button>
+        <button class="secondary" onclick="gtm.runIntegrate()">Conectar editores de IA detectados</button>
+        <button class="secondary" onclick="gtm.refreshStatus()">Actualizar estado</button>
+      </div>
+      <div id="out-doctor" class="output"></div>
+    </section>
+
+    <section class="step">
+      <h2>Paso 5 — Como usarlo cada dia y cierre</h2>
+      <ul>
+        <li><strong>Modo facil (doble clic):</strong> Abre <code>lanzador.cmd</code> (Windows) o <code>herramientas/ubuntu/lanzador.sh</code> (Ubuntu).</li>
+        <li><strong>Subir cambios a GitHub desde un proyecto:</strong> <code>.\lanzador.cmd exec -- git push origin main</code></li>
+        <li><strong>Menu clasico en texto:</strong> <code>.\lanzador.cmd menu</code></li>
+      </ul>
+      <div class="row">
+        <button class="danger" onclick="gtm.shutdownServer()">Cerrar programa completo</button>
+      </div>
+    </section>
+  </div>
+
+  <script>window.__GTM_CONFIG__ = {{GTM_CONFIG_JSON}};</script>
+  <script src="/static/gtm.js"></script>
+</body>
+</html>

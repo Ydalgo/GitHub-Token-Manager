@@ -42,7 +42,7 @@ from github_token_manager.infrastructure.agent_integrator import (
     install_agent_integration,
     uninstall_agent_integration,
 )
-from github_token_manager.infrastructure.app_manifest import run_manifest_wizard
+from github_token_manager.infrastructure.app_manifest import run_manifest_wizard, start_manifest_wizard_session
 from github_token_manager.infrastructure.audit_log import HashChainedAuditLog
 from github_token_manager.infrastructure.broker import BrokerDescriptorStore, BrokerTokenSigner, GtmBrokerServer
 from github_token_manager.infrastructure.backup_store import GitBackupManager
@@ -70,6 +70,7 @@ from github_token_manager.infrastructure.oauth import GitHubOAuthDeviceFlow
 from github_token_manager.infrastructure.clock import SystemClock
 from github_token_manager.infrastructure.github_api import UrllibGitHubApiClient
 from github_token_manager.infrastructure.git_local import (
+    auto_install_git_windows,
     check_contribution_policy,
     check_git_installation,
     configure_git_identity,
@@ -87,6 +88,7 @@ from github_token_manager.infrastructure.session_store import (
 from github_token_manager.infrastructure.storage import FileKeyProvider, JsonFileConfigStore
 from github_token_manager.infrastructure.tools import detect_tool, download_and_install, verify_sha256
 from github_token_manager.infrastructure.updater import get_version_info, run_self_update
+from github_token_manager.infrastructure.web_guide import WebGuideServer, collect_environment_status
 from github_token_manager.presentation.cli import run
 
 
@@ -130,8 +132,19 @@ def _extract_profile(argv: list[str] | None, binding_store: ProjectBindingStore 
 
 def main(argv: list[str] | None = None) -> int:
     """Cablea las dependencias y ejecuta la CLI."""
+    project_root = Path(__file__).resolve().parents[2]
+    explicit_cfg_dir = _extract_flag(argv, "--config-dir")
+    if not explicit_cfg_dir and not os.environ.get("GTM_CONFIG_DIR"):
+        cfg_override_file = project_root / "datos" / "config_dir.txt"
+        if cfg_override_file.is_file():
+            try:
+                saved_cfg = cfg_override_file.read_text(encoding="utf-8").strip()
+                if saved_cfg:
+                    explicit_cfg_dir = saved_cfg
+            except OSError:
+                pass
     system_info_provider = PlatformSystemInfoProvider(
-        config_dir=_extract_flag(argv, "--config-dir"),
+        config_dir=explicit_cfg_dir,
         data_dir=_extract_flag(argv, "--data-dir"),
     )
     info = system_info_provider.get()
@@ -141,7 +154,6 @@ def main(argv: list[str] | None = None) -> int:
     config_store = JsonFileConfigStore(info.config_dir, profile=profile)
     session_store = FileSessionStore(info.data_dir, profile=profile)
     token_cache = FileInstallationTokenCache(info.data_dir, profile=profile)
-    project_root = Path(__file__).resolve().parents[2]
     git_info = check_git_installation(project_root)
     git_bin = git_info.get("path") or "git"
     backup_manager = GitBackupManager(
@@ -337,7 +349,15 @@ def main(argv: list[str] | None = None) -> int:
             contrib_checker=check_contribution_policy,
         ),
         "config_dir": info.config_dir,
+        "profile": profile,
+        "project_root": project_root,
+        "auto_install_git_fn": lambda: auto_install_git_windows(project_root),
+        "manifest_session_factory": lambda app_name, cfg_dir, prof: start_manifest_wizard_session(
+            app_name, cfg_dir, profile=prof
+        ),
     }
+    deps["environment_status_fn"] = lambda: collect_environment_status(deps)
+    deps["web_guide_factory"] = lambda: WebGuideServer(deps)
     return run(argv, deps=deps)
 
 

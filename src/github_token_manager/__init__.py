@@ -13,4 +13,6 @@ if _os.name == "nt" and hasattr(_os, "add_dll_directory"):
         except OSError:
             pass
 
-__version__ = "0.2.0"
+from github_token_manager.dependencias import APP_VERSION
+
+__version__ = APP_VERSION

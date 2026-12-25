@@ -177,6 +177,10 @@ def build_parser() -> argparse.ArgumentParser:
     p_menu = sub.add_parser("menu", help="Abre el menu interactivo con todas las funciones")
     p_menu.set_defaults(func=_run_menu)
 
+    p_inicio = sub.add_parser("inicio", help="Abre la guia web local y la consola informativa paso a paso")
+    p_inicio.add_argument("--no-browser", action="store_true", help="No abrir automaticamente el navegador")
+    p_inicio.set_defaults(func=_run_inicio)
+
     p_tools = sub.add_parser("tools", help="Comprueba herramientas externas e integridad SHA-256")
     tools_sub = p_tools.add_subparsers(dest="tools_command", required=True)
 
@@ -484,6 +488,12 @@ def _run_menu(args: argparse.Namespace, deps: dict) -> int:
     from github_token_manager.presentation.menu import run_menu
 
     return run_menu(deps)
+
+
+def _run_inicio(args: argparse.Namespace, deps: dict) -> int:
+    from github_token_manager.presentation.inicio import run_inicio
+
+    return run_inicio(deps, no_browser=bool(getattr(args, "no_browser", False)))
 
 
 def _run_tools_status(args: argparse.Namespace, deps: dict) -> int:

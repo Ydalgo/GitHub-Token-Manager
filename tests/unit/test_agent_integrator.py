@@ -90,6 +90,21 @@ class AgentIntegratorTest(unittest.TestCase):
         with self.assertRaises(UsageError):
             install_agent_integration("desconocido", self.proj, home=self.home)
 
+    def test_opencode_detecta_share_y_genera_comando_sin_ampersand_en_windows(self) -> None:
+        import os
+
+        (self.home / ".local" / "share" / "opencode").mkdir(parents=True)
+        items = {a["agent"]: a for a in detect_agent_targets(home=self.home)}
+        self.assertTrue(items["opencode"]["detected"])
+
+        res = install_agent_integration("opencode", self.proj, home=self.home)
+        skill_file = Path(res["install_dir"]) / "SKILL.md"
+        self.assertTrue(skill_file.is_file())
+        if os.name == "nt" and res["launcher"] != "gtm":
+            self.assertFalse(res["launcher"].startswith("& "))
+        content = skill_file.read_text(encoding="utf-8")
+        self.assertIn("exec --", content)
+
 
 if __name__ == "__main__":
     unittest.main()
