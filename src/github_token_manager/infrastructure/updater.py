@@ -18,6 +18,7 @@ from github_token_manager.infrastructure.agent_integrator import (
     install_agent_integration,
     read_version_from_disk,
 )
+from github_token_manager.infrastructure.gt_bridge import submit_job_to_gt
 
 SUBPROCESS_RESYNC_ENV = "GTM_UPDATE_RESYNC_CHILD"
 
@@ -109,6 +110,7 @@ def _manage_ecosystem_pillar(
     install_missing: bool = False,
     sync_ecosystem: bool = False,
     git_bin: str = "git",
+    backup_fn=None,
 ) -> dict:
     """Instala o sincroniza un pilar hermano del ecosistema (gt, norma)."""
     entry = dict(info)
@@ -158,6 +160,11 @@ def _manage_ecosystem_pillar(
         return entry
 
     if sync_ecosystem and (target_dir / ".git").exists():
+        if callable(backup_fn):
+            try:
+                entry["backup"] = backup_fn(str(target_dir), reason=f"gtm-sync-pillar-{slug}")
+            except Exception as exc:
+                entry["backup"] = {"backed_up": False, "error": f"{type(exc).__name__}"}
         rc_pull, out_pull, err_pull = _git_output(["pull", "--ff-only"], target_dir, git_bin=git_bin)
         entry["action"] = "synced" if rc_pull == 0 else "sync_error"
         entry["sync_output"] = out_pull or err_pull
@@ -234,10 +241,31 @@ def run_self_update(
     tools_dir: str | Path | None = None,
     home: Path | None = None,
     git_bin: str = "git",
+    backup_fn=None,
+    run_async: bool = False,
 ) -> dict:
-    """Comprueba o ejecuta la actualización de código, PATH, extensiones y pilares del ecosistema."""
+    """Comprueba o ejecuta la actualización de código, backup local dual, PATH, extensiones y pilares."""
+    if run_async and not check_only and not os.environ.get(SUBPROCESS_RESYNC_ENV):
+        cmd = [sys.executable, "-m", "github_token_manager", "--compact", "update"]
+        if not pull:
+            cmd.append("--no-pull")
+        if not update_path:
+            cmd.append("--no-path")
+        if not update_integrations:
+            cmd.append("--no-integrations")
+        if install_missing:
+            cmd.append("--install-missing")
+        if sync_ecosystem:
+            cmd.append("--sync-ecosystem")
+        if tools_dir:
+            cmd.extend(["--tools-dir", str(tools_dir)])
+        delegated = submit_job_to_gt(cmd, correlation="gtm-update", cwd=str(project_root))
+        if delegated.get("accepted"):
+            return delegated
+
     before = get_version_info(project_root, git_bin=git_bin)
     git_info: dict = {"skipped": not pull}
+    backup_info: dict = {"skipped": True, "reason": "check_only" if check_only else "sin_cambios_repo"}
     pulled_new_changes = False
 
     if pull and (project_root / ".git").exists():
@@ -253,6 +281,14 @@ def run_self_update(
                 "error": err_fetch or None,
             }
         else:
+            # Copias locales automáticas (short y long con retenciones distintas) antes de actualizar
+            if callable(backup_fn):
+                try:
+                    backup_info = backup_fn(str(project_root), reason="gtm-update-pre-pull")
+                except Exception as exc:
+                    backup_info = {"backed_up": False, "error": f"{type(exc).__name__}"}
+            else:
+                backup_info = {"skipped": True, "reason": "backup_fn_no_configurada"}
             rc_pull, out_pull, err_pull = _git_output(["pull", "--ff-only"], project_root, git_bin=git_bin)
             git_info = {
                 "pulled": rc_pull == 0,
@@ -307,6 +343,7 @@ def run_self_update(
                 install_missing=install_missing,
                 sync_ecosystem=sync_ecosystem,
                 git_bin=git_bin,
+                backup_fn=backup_fn,
             )
 
     outdated = [t["agent"] for t in installed_targets if not t.get("up_to_date")]
@@ -317,6 +354,7 @@ def run_self_update(
         "version": after["version"],
         "git_commit": after["git_commit"],
         "commit_changed": before["git_commit"] != after["git_commit"],
+        "backup": backup_info,
         "git_pull": git_info,
         "path_shim": path_info,
         "tools_dir": str(resolved_tools_dir),

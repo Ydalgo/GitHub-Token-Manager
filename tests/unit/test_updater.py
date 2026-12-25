@@ -287,6 +287,101 @@ class UpdaterAndVersionTest(unittest.TestCase):
         self.assertEqual(payload["data"]["integraciones_actualizadas"], ["antigravity"])
         self.assertEqual(len(payload["data"]["integraciones"]), 1)
 
+    def test_update_crea_backup_dual_automatico_antes_de_pull_y_no_en_check(self) -> None:
+        (self.proj / ".git").mkdir()
+        backup_calls: list[tuple[str, str]] = []
+
+        def fake_backup(repo_dir: str, reason: str) -> dict:
+            backup_calls.append((repo_dir, reason))
+            return {
+                "backed_up": True,
+                "snapshot_id": "20261225T033000Z-001",
+                "short": {"ok": True},
+                "long": {"ok": True},
+            }
+
+        with patch(
+            "github_token_manager.infrastructure.updater.subprocess.run",
+            return_value=SimpleNamespace(returncode=0, stdout="Already up to date.", stderr=""),
+        ):
+            # En check_only NO se dispara backup
+            chk = run_self_update(
+                self.proj,
+                check_only=True,
+                pull=True,
+                update_path=False,
+                update_integrations=False,
+                home=self.home,
+                backup_fn=fake_backup,
+            )
+            self.assertEqual(len(backup_calls), 0)
+            self.assertTrue(chk["backup"]["skipped"])
+
+            # En update real SI se dispara backup automático antes del pull
+            res = run_self_update(
+                self.proj,
+                check_only=False,
+                pull=True,
+                update_path=False,
+                update_integrations=False,
+                home=self.home,
+                backup_fn=fake_backup,
+            )
+            self.assertEqual(len(backup_calls), 1)
+            self.assertEqual(backup_calls[0][1], "gtm-update-pre-pull")
+            self.assertTrue(res["backup"]["backed_up"])
+            self.assertEqual(res["backup"]["snapshot_id"], "20261225T033000Z-001")
+
+    def test_update_async_delega_en_gt_202_o_hace_fallback(self) -> None:
+        accepted_resp = {
+            "accepted": True,
+            "status_code": 202,
+            "modo": "asincrono_gt",
+            "accion_agente": "FINALIZAR_TURNO",
+            "polling_permitido": False,
+            "job_id": "job-123",
+            "correlacion": "gtm-update",
+        }
+        with patch.dict(os.environ, {}, clear=False):
+            os.environ.pop(SUBPROCESS_RESYNC_ENV, None)
+            with patch(
+                "github_token_manager.infrastructure.updater.submit_job_to_gt",
+                return_value=accepted_resp,
+            ) as mock_submit:
+                res = run_self_update(
+                    self.proj,
+                    check_only=False,
+                    pull=True,
+                    update_path=False,
+                    update_integrations=False,
+                    home=self.home,
+                    run_async=True,
+                )
+        mock_submit.assert_called_once()
+        self.assertEqual(res["modo"], "asincrono_gt")
+        self.assertEqual(res["accion_agente"], "FINALIZAR_TURNO")
+        self.assertFalse(res["polling_permitido"])
+        self.assertEqual(res["job_id"], "job-123")
+
+        # Si gt no está disponible, hace fallback transparente local
+        with patch.dict(os.environ, {}, clear=False):
+            os.environ.pop(SUBPROCESS_RESYNC_ENV, None)
+            with patch(
+                "github_token_manager.infrastructure.updater.submit_job_to_gt",
+                return_value={"accepted": False, "status_code": None, "reason": "gt_no_disponible:URLError"},
+            ):
+                fallback = run_self_update(
+                    self.proj,
+                    check_only=False,
+                    pull=False,
+                    update_path=False,
+                    update_integrations=False,
+                    home=self.home,
+                    run_async=True,
+                )
+        self.assertFalse(fallback["check_only"])
+        self.assertEqual(fallback["version"], __version__)
+
 
 if __name__ == "__main__":
     unittest.main()

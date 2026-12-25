@@ -1577,8 +1577,9 @@ class SelfUpdateUseCase:
         install_missing: bool = False,
         sync_ecosystem: bool = False,
         tools_dir: str | None = None,
+        run_async: bool = False,
     ) -> dict:
-        """Actualiza código, PATH, extensiones de agentes y pilares del ecosistema."""
+        """Actualiza código, backup local dual, PATH, extensiones y pilares del ecosistema."""
         res = self._update_fn(
             self._project_root,
             check_only=check_only,
@@ -1588,6 +1589,7 @@ class SelfUpdateUseCase:
             install_missing=install_missing,
             sync_ecosystem=sync_ecosystem,
             tools_dir=tools_dir,
+            run_async=run_async,
         )
         return {"schema": "gtm/v1", "ok": True, "data": res}
 

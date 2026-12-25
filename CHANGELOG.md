@@ -22,6 +22,8 @@ Mientras el proyecto no tenga una primera versión funcional, los cambios corres
   - Conexión silenciosa de la autoactualización en la invocación normal del CLI (omitiendo `version`, `doctor` y `update`) y con reporte explícito en `gtm doctor`.
   - Generación de `rules/AGENTS.md` en el plugin nativo de Antigravity (`antigravity-plugin`) y regla obligatoria de la triada **`gt` + `norma` + `gtm`** (prohibición de sustitución nativa y fallback solo ante fallo o ausencia) en todas las plantillas.
   - Detección de idempotencia (`sin_cambios` / `actualizado`) en `install_agent_integration()` y estado `actualizable` de pilares hermanos en `gtm update --check`.
+  - Copias de seguridad locales automáticas de doble nivel (`short` y `long` con retenciones distintas vía `GitBackupManager.ensure_backup_before_destructive`) antes de `git pull --ff-only` en `gtm update` y antes de sincronizar pilares hermanos con `--sync-ecosystem` (omitidas en `--check`).
+  - Delegación no bloqueante opcional a `gt` (`gtm update --async` → `POST /api/job` en `gt_bridge.py`, respondiendo `FINALIZAR_TURNO` / `polling_permitido: false` cuando `gt` devuelve `202 Accepted`, con fallback local transparente si `gt` no responde).
 
 ### Pruebas
 

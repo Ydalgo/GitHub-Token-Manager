@@ -114,6 +114,12 @@ def build_parser() -> argparse.ArgumentParser:
     p_upd.add_argument("--install-missing", action="store_true", help="Clona e instala pilares faltantes del ecosistema (gt, norma)")
     p_upd.add_argument("--sync-ecosystem", action="store_true", help="Actualiza pilares hermanos ya clonados en tools-dir")
     p_upd.add_argument("--tools-dir", help="Carpeta base de pilares del ecosistema (o GT_TOOLS_DIR)")
+    p_upd.add_argument(
+        "--async",
+        dest="run_async",
+        action="store_true",
+        help="Delega la actualización a gt (POST /api/job) en modo no bloqueante si está disponible",
+    )
     p_upd.set_defaults(func=_run_update)
 
     p_app = sub.add_parser("app", help="Operaciones de la GitHub App")
@@ -642,6 +648,7 @@ def _run_update(args: argparse.Namespace, deps: dict) -> int:
             install_missing=bool(getattr(args, "install_missing", False)),
             sync_ecosystem=bool(getattr(args, "sync_ecosystem", False)),
             tools_dir=getattr(args, "tools_dir", None),
+            run_async=bool(getattr(args, "run_async", False)),
         )
     )
 

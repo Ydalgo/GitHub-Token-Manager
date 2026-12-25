@@ -338,7 +338,12 @@ def main(argv: list[str] | None = None) -> int:
         ),
         "self_update_use_case": SelfUpdateUseCase(
             version_fn=lambda root: get_version_info(root, git_bin=git_bin),
-            update_fn=lambda root, **kw: run_self_update(root, git_bin=git_bin, **kw),
+            update_fn=lambda root, **kw: run_self_update(
+                root,
+                git_bin=git_bin,
+                backup_fn=backup_manager.ensure_backup_before_destructive,
+                **kw,
+            ),
             detect_integrations_fn=lambda: detect_agent_targets(project_root=project_root),
             project_root=project_root,
         ),
