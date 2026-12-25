@@ -89,6 +89,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog=PROG, description="GitHub Token Manager")
     parser.add_argument("-V", "--version", action="version", version=f"%(prog)s {__version__}")
     parser.add_argument("--compact", action="store_true", help="Salida JSON en 1 sola linea para ahorro de tokens")
+    parser.add_argument("--pretty", action="store_true", help="Desactiva el modo compacto automatico en salidas no-TTY")
     parser.add_argument("--envelope", action="store_true", help="Mantiene el envelope gtm/v1 (activo por defecto)")
     parser.add_argument(
         "--errors-to-stdout",
@@ -300,6 +301,11 @@ def build_parser() -> argparse.ArgumentParser:
     p_git_contrib = git_sub.add_parser("contrib-check", help="Detecta requisitos de DCO o CLA en un repositorio")
     p_git_contrib.add_argument("--dir", help="Carpeta del repositorio (por defecto la actual)")
     p_git_contrib.set_defaults(func=_run_git_contrib_check)
+
+    p_git_sum = git_sub.add_parser("summary", help="Resumen compacto del repo en 1 llamada (ahorro de tokens)")
+    p_git_sum.add_argument("--dir", help="Carpeta del repositorio (por defecto la actual)")
+    p_git_sum.add_argument("--remote", default="origin", help="Nombre del remoto (por defecto origin)")
+    p_git_sum.set_defaults(func=_run_git_summary)
 
     p_backup = sub.add_parser("backup", help="Copias locales append-only, estadisticas y recuperacion (ADR-0007)")
     bkp_sub = p_backup.add_subparsers(dest="backup_command", required=True)
@@ -621,6 +627,14 @@ def _run_git_configure(args: argparse.Namespace, deps: dict) -> int:
             signoff=True if getattr(args, "signoff", False) else None,
         )
     )
+
+
+def _run_git_summary(args: argparse.Namespace, deps: dict) -> int:
+    summary_fn = deps.get("git_summary_fn")
+    if not callable(summary_fn):
+        raise UsageError("CONFIG_ERROR", "Resumen Git no disponible en este entorno")
+    data = summary_fn(getattr(args, "dir", None), getattr(args, "remote", "origin"))
+    return _emit_json({"schema": "gtm/v1", "ok": True, "data": data})
 
 
 def _run_git_contrib_check(args: argparse.Namespace, deps: dict) -> int:
@@ -966,8 +980,15 @@ def run(argv: list[str] | None = None, deps: dict | None = None) -> int:
     argv = argv if argv is not None else sys.argv[1:]
     # Pre-detectar flags de formato antes de parse_args para que tambien
     # apliquen si argparse falla con codigo 2 (INVALID_ARGUMENT).
+    env_pretty = os.environ.get("GTM_PRETTY", "").strip().lower() in ("1", "true", "yes", "on")
+    want_pretty = "--pretty" in argv or env_pretty
     if "--compact" in argv:
         _COMPACT = True
+    elif not want_pretty and hasattr(_STDOUT, "isatty"):
+        try:
+            _COMPACT = not bool(_STDOUT.isatty())
+        except Exception:
+            _COMPACT = False
     if "--errors-to-stdout" in argv:
         _ERRORS_TO_STDOUT = True
     parser = build_parser()
@@ -983,7 +1004,10 @@ def run(argv: list[str] | None = None, deps: dict | None = None) -> int:
             return EXIT_OK
         return EXIT_INTERNAL
 
-    _COMPACT = bool(getattr(args, "compact", False))
+    if getattr(args, "pretty", False) or env_pretty:
+        _COMPACT = False
+    elif getattr(args, "compact", False):
+        _COMPACT = True
     _ERRORS_TO_STDOUT = bool(getattr(args, "errors_to_stdout", False))
 
     # Autoactualización silenciosa de integraciones locales (sin red),

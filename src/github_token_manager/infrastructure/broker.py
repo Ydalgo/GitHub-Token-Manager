@@ -65,7 +65,16 @@ class GtmBrokerServer:
         self._descriptor_store = descriptor_store
         self._auth_secret = secrets.token_hex(32)
         self._sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-        self._sock.bind(("127.0.0.1", port))
+        self.requested_port = int(port)
+        self.port_fallback = False
+        try:
+            self._sock.bind(("127.0.0.1", self.requested_port))
+        except OSError:
+            if self.requested_port == 0:
+                raise
+            # Si el puerto solicitado está ocupado, asigna uno libre dinámicamente.
+            self._sock.bind(("127.0.0.1", 0))
+            self.port_fallback = True
         self._sock.listen(16)
         self.port = int(self._sock.getsockname()[1])
         self._stop = threading.Event()
@@ -75,7 +84,13 @@ class GtmBrokerServer:
         self._descriptor_store.save("127.0.0.1", self.port, self._auth_secret)
         self._thread = threading.Thread(target=self._serve_loop, daemon=True)
         self._thread.start()
-        return {"running": True, "host": "127.0.0.1", "port": self.port}
+        return {
+            "running": True,
+            "host": "127.0.0.1",
+            "port": self.port,
+            "requested_port": self.requested_port,
+            "port_fallback": self.port_fallback,
+        }
 
     def _serve_loop(self) -> None:
         self._sock.settimeout(0.2)

@@ -78,6 +78,7 @@ from github_token_manager.infrastructure.git_local import (
     get_git_current_branch,
     get_git_remote_url,
     get_git_status_porcelain,
+    get_git_summary,
     install_git_optional,
 )
 from github_token_manager.infrastructure.platform import PlatformSystemInfoProvider
@@ -348,6 +349,9 @@ def main(argv: list[str] | None = None) -> int:
             project_root=project_root,
         ),
         "auto_sync_integrations_fn": lambda: auto_sincronizar_integraciones_si_desactualizadas(project_root),
+        "git_summary_fn": lambda repo_dir=None, remote="origin": get_git_summary(
+            repo_dir=repo_dir, remote=remote, git_bin=git_bin
+        ),
         "local_git_use_case": LocalGitUseCase(
             check_git_installation,
             install_git_optional,

@@ -214,7 +214,7 @@ class GitBackupManager(BackupManager):
             if len(tail) == 2 and all(tail):
                 label = f"{tail[0]}_{tail[1]}"
         clean = _SAFE_RE.sub("_", label).strip("_")[:48] or "repo"
-        digest = hashlib.sha1(str(repo_root).encode("utf-8")).hexdigest()[:8]
+        digest = hashlib.sha256(str(repo_root).encode("utf-8")).hexdigest()[:8]
         return f"{clean}_{digest}"
 
     def _tier_dir(self, repo_slug: str, tier: str) -> Path:

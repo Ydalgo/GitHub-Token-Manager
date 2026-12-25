@@ -87,6 +87,10 @@ def _triad_rules_markdown(version: str) -> str:
         "   - Indica en 1 línea qué pilar falló y el error exacto (sin secretos).\n"
         "   - Si falta en `PATH`, ejecuta `gt doctor` o `gt update --install-missing` una vez.\n"
         "   - Usa fallback nativo **solo** para el pilar caído, manteniendo obligatorios los otros dos.\n"
+        "5. **Puertos dinámicos y protocolo no bloqueante (`gt`):** no fijes puertos estáticos en llamadas a `gt`; "
+        "usa `GT_API_URL` o descubrimiento automático (`api.json` / descriptor activo). Si `POST /api/job` devuelve "
+        "`202 Accepted` con `\"accion_agente\": \"FINALIZAR_TURNO\"` y `\"polling_permitido\": false`, cierra tu turno "
+        "sin hacer polling y espera el aviso `[JOB <job_id> | correlacion: <etiqueta>]`.\n"
     )
 
 SUPPORTED_AGENTS = (
@@ -200,6 +204,8 @@ def _skill_markdown(
         "- Usa `gt` para ahorro de tokens/exploración, `norma` para gobernanza/auditorías y `gtm` para Git/GitHub autenticado.\n"
         "- **Fallback permitido únicamente** si alguno de los 3 falla o no está en `PATH`: reporta el error en 1 línea, "
         "intenta `gt doctor` / `gt update --install-missing` si falta, y mantén obligatorios los otros dos pilares.\n"
+        "- **Puertos dinámicos y cero polling:** no fijes puertos estáticos; resuelve `gt` mediante `GT_API_URL` o "
+        "descubrimiento dinámico (`api.json` / `gtm-broker` dinámico). Ante `202 Accepted` (`FINALIZAR_TURNO`), cierra el turno sin hacer polling.\n"
     )
 
 

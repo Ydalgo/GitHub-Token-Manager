@@ -24,6 +24,46 @@ from github_token_manager.errors import NetworkError, UsageError
 from github_token_manager.infrastructure.tools import detect_tool, download_and_install, verify_sha256
 
 
+_DCO_RE = re.compile(r"\b(developer certificate of origin|signed-off-by|dco)\b", re.IGNORECASE)
+_CLA_RE = re.compile(r"\b(contributor license agreement|cla-assistant|cla)\b", re.IGNORECASE)
+
+
+def _run_git(
+    args: list[str],
+    cwd: str | None = None,
+    git_bin: str = "git",
+    timeout: int = 10,
+) -> subprocess.CompletedProcess[str]:
+    """Ejecuta Git en entorno no interactivo e independiente del idioma del sistema."""
+    env = dict(os.environ)
+    env["GIT_TERMINAL_PROMPT"] = "0"
+    env.setdefault("LC_ALL", "C")
+    return subprocess.run(
+        [git_bin, *args],
+        cwd=cwd,
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=timeout,
+    )
+
+
+def _read_git_config_map(cwd: str | None = None, git_bin: str = "git") -> dict[str, str]:
+    """Lee `git config --list` en un solo subproceso."""
+    try:
+        proc = _run_git(["config", "--list"], cwd=cwd, git_bin=git_bin, timeout=5)
+        if proc.returncode != 0:
+            return {}
+        cfg: dict[str, str] = {}
+        for line in proc.stdout.splitlines():
+            if "=" in line:
+                key, value = line.split("=", 1)
+                cfg[key.strip().lower()] = value.strip()
+        return cfg
+    except (OSError, subprocess.SubprocessError):
+        return {}
+
+
 def check_git_installation(project_root: Path) -> dict:
     """Comprueba si Git está disponible e inspecciona su configuración básica."""
     bin_dir = project_root / "binarios"
@@ -38,13 +78,13 @@ def check_git_installation(project_root: Path) -> dict:
     )
     user_name = ""
     user_email = ""
+    signoff_enabled = False
     if info["available"]:
         git_bin = info["path"] or "git"
-        try:
-            user_name = subprocess.run([git_bin, "config", "user.name"], capture_output=True, text=True, timeout=5).stdout.strip()
-            user_email = subprocess.run([git_bin, "config", "user.email"], capture_output=True, text=True, timeout=5).stdout.strip()
-        except (OSError, subprocess.SubprocessError):
-            pass
+        cfg = _read_git_config_map(git_bin=git_bin)
+        user_name = cfg.get("user.name", "")
+        user_email = cfg.get("user.email", "")
+        signoff_enabled = cfg.get("format.signoff", "").lower() == "true"
     return {
         "installed": info["available"],
         "path": info["path"],
@@ -52,6 +92,7 @@ def check_git_installation(project_root: Path) -> dict:
         "configured": bool(user_name and user_email),
         "user_name": user_name or None,
         "user_email": user_email or None,
+        "signoff_enabled": signoff_enabled,
     }
 
 
@@ -61,6 +102,7 @@ def configure_git_identity(
     scope: str = "local",
     repo_dir: str | None = None,
     signoff: bool | None = None,
+    git_bin: str = "git",
 ) -> dict:
     """Configura opcionalmente `user.name`, `user.email` y `format.signoff` en Git."""
     if scope not in ("local", "global"):
@@ -71,14 +113,17 @@ def configure_git_identity(
         raise UsageError("INVALID_ARGUMENT", "Debes indicar nombre y correo para configurar Git")
     flag = "--local" if scope == "local" else "--global"
     cwd = str(Path(repo_dir).resolve()) if (repo_dir and scope == "local") else None
-    p1 = subprocess.run(["git", "config", flag, "user.name", clean_name], cwd=cwd, capture_output=True, text=True)
-    p2 = subprocess.run(["git", "config", flag, "user.email", clean_email], cwd=cwd, capture_output=True, text=True)
+    try:
+        p1 = _run_git(["config", flag, "user.name", clean_name], cwd=cwd, git_bin=git_bin, timeout=10)
+        p2 = _run_git(["config", flag, "user.email", clean_email], cwd=cwd, git_bin=git_bin, timeout=10)
+    except (OSError, subprocess.SubprocessError) as exc:
+        raise UsageError("CONFIG_ERROR", f"No se pudo ejecutar Git ({type(exc).__name__})")
     if p1.returncode != 0 or p2.returncode != 0:
         raise UsageError("CONFIG_ERROR", "No se pudo guardar la configuración de Git en el ámbito indicado")
     if signoff is True:
-        subprocess.run(["git", "config", flag, "format.signoff", "true"], cwd=cwd, capture_output=True, text=True)
+        _run_git(["config", flag, "format.signoff", "true"], cwd=cwd, git_bin=git_bin, timeout=10)
     elif signoff is False:
-        subprocess.run(["git", "config", flag, "--unset", "format.signoff"], cwd=cwd, capture_output=True, text=True)
+        _run_git(["config", flag, "--unset", "format.signoff"], cwd=cwd, git_bin=git_bin, timeout=10)
     return {
         "configured": True,
         "scope": scope,
@@ -88,7 +133,7 @@ def configure_git_identity(
     }
 
 
-def check_contribution_policy(repo_dir: str | None = None) -> dict:
+def check_contribution_policy(repo_dir: str | None = None, git_bin: str = "git") -> dict:
     """Detecta requisitos de DCO (`Signed-off-by`) o CLA en un repositorio."""
     root = Path(repo_dir or os.getcwd()).resolve()
     dco_detected = (root / ".github" / "dco.yml").is_file()
@@ -98,37 +143,23 @@ def check_contribution_policy(repo_dir: str | None = None) -> dict:
         candidate = root / rel
         if candidate.is_file():
             try:
-                text = candidate.read_text(encoding="utf-8", errors="ignore").lower()
+                text = candidate.read_text(encoding="utf-8", errors="ignore")
             except OSError:
                 continue
-            if "developer certificate of origin" in text or "signed-off-by" in text or " dco" in text:
+            if _DCO_RE.search(text):
                 dco_detected = True
-            if "contributor license agreement" in text or "cla-assistant" in text or "cla " in text:
+            if _CLA_RE.search(text):
                 cla_detected = True
 
     signoff_enabled = False
     identity_configured = False
     try:
-        log_proc = subprocess.run(
-            ["git", "log", "-n", "5", "--format=%B"],
-            cwd=str(root),
-            capture_output=True,
-            text=True,
-            timeout=5,
-        )
+        log_proc = _run_git(["log", "-n", "5", "--format=%B"], cwd=str(root), git_bin=git_bin, timeout=5)
         if log_proc.returncode == 0 and "signed-off-by:" in log_proc.stdout.lower():
             dco_detected = True
-        so_proc = subprocess.run(
-            ["git", "config", "format.signoff"],
-            cwd=str(root),
-            capture_output=True,
-            text=True,
-            timeout=5,
-        )
-        signoff_enabled = so_proc.stdout.strip().lower() == "true"
-        un = subprocess.run(["git", "config", "user.name"], cwd=str(root), capture_output=True, text=True, timeout=5)
-        ue = subprocess.run(["git", "config", "user.email"], cwd=str(root), capture_output=True, text=True, timeout=5)
-        identity_configured = bool(un.stdout.strip() and ue.stdout.strip())
+        cfg = _read_git_config_map(cwd=str(root), git_bin=git_bin)
+        signoff_enabled = cfg.get("format.signoff", "").lower() == "true"
+        identity_configured = bool(cfg.get("user.name") and cfg.get("user.email"))
     except (OSError, subprocess.SubprocessError):
         pass
 
@@ -255,7 +286,12 @@ def auto_install_git_windows(
                 headers={"User-Agent": USER_AGENT},
             )
             with urllib.request.urlopen(req, timeout=INSTALLER_TIMEOUT_SECONDS) as resp:
-                exe_path.write_bytes(resp.read())
+                with exe_path.open("wb") as fh:
+                    while True:
+                        chunk = resp.read(65536)
+                        if not chunk:
+                            break
+                        fh.write(chunk)
             verify_sha256(exe_path, installer["sha256"])
             run_env = os.environ.copy()
             run_env["TEMP"] = str(temp_dir)
@@ -362,3 +398,43 @@ def get_git_current_branch(repo_dir: str | None = None, git_bin: str = "git") ->
         return None
     branch = proc.stdout.strip()
     return None if not branch or branch == "HEAD" else branch
+
+
+def get_git_summary(repo_dir: str | None = None, remote: str = "origin", git_bin: str = "git") -> dict:
+    """Devuelve un resumen compacto en una sola llamada para ahorrar tokens en agentes."""
+    cwd = str(Path(repo_dir).resolve()) if repo_dir else os.getcwd()
+    branch = get_git_current_branch(repo_dir=cwd, git_bin=git_bin)
+    remote_url = get_git_remote_url(repo_dir=cwd, remote=remote, git_bin=git_bin)
+    dirty = 0
+    staged = 0
+    ahead = 0
+    behind = 0
+    try:
+        st_proc = _run_git(["status", "--porcelain=v1"], cwd=cwd, git_bin=git_bin, timeout=10)
+        if st_proc.returncode == 0:
+            for line in st_proc.stdout.splitlines():
+                if len(line) < 2:
+                    continue
+                if line[0] not in (" ", "?"):
+                    staged += 1
+                if line[1] != " " or line[:2] == "??":
+                    dirty += 1
+        ab_proc = _run_git(["rev-list", "--left-right", "--count", "HEAD...@{u}"], cwd=cwd, git_bin=git_bin, timeout=5)
+        if ab_proc.returncode == 0:
+            parts = ab_proc.stdout.strip().split()
+            if len(parts) == 2 and parts[0].isdigit() and parts[1].isdigit():
+                ahead = int(parts[0])
+                behind = int(parts[1])
+    except (OSError, subprocess.SubprocessError):
+        pass
+    contrib = check_contribution_policy(repo_dir=cwd, git_bin=git_bin)
+    return {
+        "branch": branch,
+        "remote": remote_url,
+        "dirty_count": dirty,
+        "staged_count": staged,
+        "ahead": ahead,
+        "behind": behind,
+        "dco": contrib["dco_detected"],
+        "cla": contrib["cla_detected"],
+    }
