@@ -213,12 +213,19 @@ def build_parser() -> argparse.ArgumentParser:
     p_exec.add_argument("cmd", nargs=argparse.REMAINDER, help="Comando a ejecutar (p. ej. -- git push origin main)")
     p_exec.set_defaults(func=_run_exec)
 
-    p_ship = sub.add_parser("ship", help="Valida que no haya .db/.log/.env sin ignorar y hace git push")
+    p_ship = sub.add_parser("ship", help="Valida seguridad, replica local, opcionalmente commit (DCO) y push en 1 paso")
     p_ship.add_argument("remote", nargs="?", default="origin", help="Remoto destino (por defecto: origin)")
     p_ship.add_argument("branch", nargs="?", default=None, help="Rama destino (por defecto: rama actual)")
     p_ship.add_argument("--dir", help="Directorio del repositorio (por defecto: actual)")
+    p_ship.add_argument("-m", "--message", help="Mensaje de commit (detecta DCO/CLA y hace backup dual antes)")
+    p_ship.add_argument("--all", dest="stage_all", action="store_true", help="Ejecuta git add -A antes del commit")
     p_ship.add_argument("--check-only", action="store_true", help="Solo valida git status sin hacer push")
     p_ship.set_defaults(func=_run_ship)
+
+    p_boot = sub.add_parser("bootstrap", help="Comprueba e instala autonomamente PyJWT[crypto], Git y pilares faltantes")
+    p_boot.add_argument("--check", action="store_true", help="Solo comprueba estado sin instalar")
+    p_boot.add_argument("--ecosystem", action="store_true", help="Incluye gt y norma en la comprobacion/instalacion")
+    p_boot.set_defaults(func=_run_bootstrap)
 
     p_start = sub.add_parser("start", help="Prepara y verifica la sesion completa en GitHub")
     p_start.add_argument("--client-id", help="Client ID de la OAuth App (o GHM_OAUTH_CLIENT_ID)")
@@ -521,12 +528,23 @@ def _run_exec(args: argparse.Namespace, deps: dict) -> int:
     )
 
 
+def _run_bootstrap(args: argparse.Namespace, deps: dict) -> int:
+    res = deps["bootstrap_use_case"].execute(
+        check_only=bool(getattr(args, "check", False)),
+        ecosystem=bool(getattr(args, "ecosystem", False)),
+    )
+    _emit_json(res)
+    return 0 if res.get("ok") else EXIT_USAGE_OR_CONFIG
+
+
 def _run_ship(args: argparse.Namespace, deps: dict) -> int:
     res = deps["ship_use_case"].execute(
         remote=getattr(args, "remote", "origin") or "origin",
         branch=getattr(args, "branch", None),
         repo_dir=getattr(args, "dir", None),
         check_only=bool(getattr(args, "check_only", False)),
+        commit_message=getattr(args, "message", None),
+        stage_all=bool(getattr(args, "stage_all", False)),
     )
     if isinstance(res, dict):
         return _emit_json(res)

@@ -18,6 +18,7 @@ from github_token_manager.application.use_cases import (
     AgentIntegrationUseCase,
     AppVerifyUseCase,
     BackupUseCase,
+    BootstrapUseCase,
     CloudBackupUseCase,
     CreateInstallationTokenUseCase,
     DoctorUseCase,
@@ -293,6 +294,20 @@ def main(argv: list[str] | None = None) -> int:
             exec_uc,
             status_fn=lambda repo_dir=None: get_git_status_porcelain(repo_dir=repo_dir, git_bin=git_bin),
             branch_fn=lambda repo_dir=None: get_git_current_branch(repo_dir=repo_dir, git_bin=git_bin),
+            contrib_checker=lambda repo_dir=None: check_contribution_policy(repo_dir=repo_dir, git_bin=git_bin),
+            backup_fn=backup_manager.ensure_backup_before_destructive,
+            git_bin=git_bin,
+        ),
+        "bootstrap_use_case": BootstrapUseCase(
+            project_root=project_root,
+            check_git_fn=check_git_installation,
+            auto_install_git_fn=lambda: auto_install_git_windows(project_root),
+            update_fn=lambda root, **kw: run_self_update(
+                root,
+                git_bin=git_bin,
+                backup_fn=backup_manager.ensure_backup_before_destructive,
+                **kw,
+            ),
         ),
         "audit_log": HashChainedAuditLog(info.data_dir, profile=profile),
         "broker_factory": lambda pem_path, port=0: GtmBrokerServer(

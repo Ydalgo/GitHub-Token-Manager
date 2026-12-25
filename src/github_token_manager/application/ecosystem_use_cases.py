@@ -1,9 +1,12 @@
 # SPDX-FileCopyrightText: 2026 Ydalgo
 # SPDX-License-Identifier: AGPL-3.0-or-later OR EUPL-1.2
-"""Casos de uso de ecosistema, autoactualización y envío seguro (`ship`)."""
+"""Casos de uso de ecosistema, autoactualización, bootstrap y envío seguro (`ship`)."""
 
 from __future__ import annotations
 
+import importlib.util
+import subprocess
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -57,13 +60,95 @@ class SelfUpdateUseCase:
         return {"schema": "gtm/v1", "ok": True, "data": res}
 
 
-class ShipUseCase:
-    """Valida que no haya archivos locales/sensibles sin ignorar y realiza push autenticado."""
+class BootstrapUseCase:
+    """Comprueba e instala de forma autónoma las dependencias declaradas en dependencias.py."""
 
-    def __init__(self, exec_use_case: Any, status_fn, branch_fn=None) -> None:
+    def __init__(
+        self,
+        project_root: Path,
+        check_git_fn,
+        auto_install_git_fn=None,
+        update_fn=None,
+        runner=subprocess.run,
+    ) -> None:
+        self._project_root = project_root
+        self._check_git_fn = check_git_fn
+        self._auto_install_git_fn = auto_install_git_fn
+        self._update_fn = update_fn
+        self._runner = runner
+
+    def execute(self, check_only: bool = False, ecosystem: bool = False) -> dict:
+        actions: dict[str, Any] = {}
+        pyjwt_ok = bool(importlib.util.find_spec("jwt") and importlib.util.find_spec("cryptography"))
+        if pyjwt_ok:
+            actions["pyjwt_crypto"] = {"status": "ok"}
+        elif check_only:
+            actions["pyjwt_crypto"] = {"status": "missing"}
+        else:
+            try:
+                proc = self._runner(
+                    [sys.executable, "-m", "pip", "install", "PyJWT[crypto]"],
+                    capture_output=True,
+                    text=True,
+                    timeout=180,
+                )
+                actions["pyjwt_crypto"] = {
+                    "status": "installed" if proc.returncode == 0 else "error",
+                    "detail": (proc.stderr or proc.stdout or "").strip()[:240] if proc.returncode != 0 else "ok",
+                }
+            except (OSError, subprocess.SubprocessError) as exc:
+                actions["pyjwt_crypto"] = {"status": "error", "detail": type(exc).__name__}
+
+        git_info = self._check_git_fn(self._project_root)
+        if git_info.get("installed"):
+            actions["git"] = {"status": "ok", "path": git_info.get("path"), "version": git_info.get("version")}
+        elif check_only or not callable(self._auto_install_git_fn):
+            actions["git"] = {"status": "missing"}
+        else:
+            try:
+                actions["git"] = {"status": "installed", **self._auto_install_git_fn()}
+            except Exception as exc:
+                actions["git"] = {"status": "error", "detail": type(exc).__name__}
+
+        if ecosystem and callable(self._update_fn):
+            eco = self._update_fn(
+                self._project_root,
+                check_only=check_only,
+                pull=False,
+                update_path=False,
+                update_integrations=not check_only,
+                install_missing=not check_only,
+            )
+            actions["ecosystem"] = eco.get("ecosystem", {})
+
+        all_ok = all(
+            v.get("status") in ("ok", "installed")
+            for k, v in actions.items()
+            if k != "ecosystem"
+        )
+        return {"schema": "gtm/v1", "ok": all_ok, "data": {"check_only": check_only, "dependencies": actions}}
+
+
+class ShipUseCase:
+    """Valida seguridad, replica backup local dual, opcionalmente hace commit (DCO) y push en 1 paso."""
+
+    def __init__(
+        self,
+        exec_use_case: Any,
+        status_fn,
+        branch_fn=None,
+        contrib_checker=None,
+        backup_fn=None,
+        git_bin: str = "git",
+        git_runner=subprocess.run,
+    ) -> None:
         self._exec_use_case = exec_use_case
         self._status_fn = status_fn
         self._branch_fn = branch_fn
+        self._contrib_checker = contrib_checker
+        self._backup_fn = backup_fn
+        self._git_bin = git_bin
+        self._git_runner = git_runner
 
     def execute(
         self,
@@ -72,6 +157,8 @@ class ShipUseCase:
         repo_dir: str | None = None,
         check_only: bool = False,
         extra_args: list[str] | None = None,
+        commit_message: str | None = None,
+        stage_all: bool = False,
     ) -> int | dict:
         porcelain = self._status_fn(repo_dir)
         forbidden = find_forbidden_git_status_files(porcelain)
@@ -86,6 +173,33 @@ class ShipUseCase:
                 "ok": True,
                 "data": {"clean_for_ship": True, "forbidden_files": []},
             }
+
+        target_dir = repo_dir or None
+        if commit_message:
+            use_signoff = False
+            if callable(self._contrib_checker):
+                policy = self._contrib_checker(repo_dir)
+                if policy.get("cla_detected"):
+                    raise UsageError(
+                        "SECURITY_BLOCKED",
+                        "Este repositorio exige CLA humano; detén el commit y solicita firma del usuario.",
+                    )
+                use_signoff = bool(policy.get("dco_detected"))
+            if callable(self._backup_fn):
+                try:
+                    self._backup_fn(repo_dir or ".", reason="gtm-ship-pre-commit")
+                except Exception:
+                    pass
+            if stage_all:
+                self._git_runner([self._git_bin, "add", "-A"], cwd=target_dir, capture_output=True, text=True, timeout=30)
+            commit_cmd = [self._git_bin, "commit"]
+            if use_signoff:
+                commit_cmd.append("-s")
+            commit_cmd.extend(["-m", commit_message])
+            c_proc = self._git_runner(commit_cmd, cwd=target_dir, capture_output=True, text=True, timeout=30)
+            if int(c_proc.returncode) != 0:
+                raise UsageError("CONFIG_ERROR", (c_proc.stderr or c_proc.stdout or "Fallo git commit").strip()[:240])
+
         target_branch = branch or (self._branch_fn(repo_dir) if self._branch_fn else None)
         cmd = ["git", "push", remote]
         if target_branch:

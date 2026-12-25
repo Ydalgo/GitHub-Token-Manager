@@ -514,16 +514,20 @@ class ExecWithSessionUseCase:
         try:
             if self._backup_manager is not None:
                 destructive, reason = is_destructive_command(command)
-                if destructive:
-                    bin_stem = Path(command[0]).stem.lower()
-                    require_remote = (bin_stem == "gh") or (bin_stem == "git" and "push" in [c.lower() for c in command[1:]])
+                bin_stem = Path(command[0]).stem.lower()
+                lower_args = [c.lower() for c in command[1:]]
+                is_sync_op = bin_stem == "git" and any(
+                    op in lower_args for op in ("commit", "push", "pull", "merge", "rebase", "cherry-pick")
+                )
+                if destructive or is_sync_op:
+                    require_remote = destructive and (bin_stem == "gh" or (bin_stem == "git" and "push" in lower_args))
                     self._backup_manager.ensure_backup_before_destructive(
                         repo_dir or os.getcwd(),
-                        reason or "operación destructiva",
+                        reason or f"replica-local-{bin_stem}",
                         env=env,
                         require_remote=require_remote,
                     )
-                    if self._cloud_backup is not None and self._cloud_backup.is_auto_cloud_enabled():
+                    if destructive and self._cloud_backup is not None and self._cloud_backup.is_auto_cloud_enabled():
                         self._cloud_backup.push_snapshot(repo_dir=repo_dir or os.getcwd())
             completed = runner(command, env=env)
             if (
@@ -1549,6 +1553,7 @@ class CloudBackupUseCase:
 
 
 from github_token_manager.application.ecosystem_use_cases import (  # noqa: E402,F401
+    BootstrapUseCase,
     SelfUpdateUseCase,
     ShipUseCase,
 )

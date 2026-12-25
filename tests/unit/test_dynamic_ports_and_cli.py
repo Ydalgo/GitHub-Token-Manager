@@ -15,6 +15,8 @@ from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 from uuid import uuid4
 
+from github_token_manager.application.ecosystem_use_cases import BootstrapUseCase, ShipUseCase
+from github_token_manager.errors import UsageError
 from github_token_manager.infrastructure.broker import BrokerDescriptorStore, GtmBrokerServer
 from github_token_manager.infrastructure.git_local import get_git_summary
 from github_token_manager.infrastructure.gt_bridge import find_free_local_port, resolve_gt_api_candidates
@@ -119,6 +121,49 @@ class DynamicPortsAndCliTest(unittest.TestCase):
         )
         self.assertEqual(code, 0)
         self.assertEqual(json.loads(out.getvalue())["data"]["ahead"], 2)
+
+    def test_ship_commit_dco_backup_dual_y_bloqueo_cla(self) -> None:
+        cmds: list[list[str]] = []
+        backups: list[str] = []
+        exec_uc = MagicMock()
+        exec_uc.execute.return_value = 0
+
+        def fake_runner(cmd, **kwargs):
+            cmds.append(list(cmd))
+            return SimpleNamespace(returncode=0, stdout="ok", stderr="")
+
+        ship_dco = ShipUseCase(
+            exec_uc,
+            status_fn=lambda _: "M  a.py\n",
+            branch_fn=lambda _: "main",
+            contrib_checker=lambda _: {"dco_detected": True, "cla_detected": False},
+            backup_fn=lambda _, reason: backups.append(reason),
+            git_runner=fake_runner,
+        )
+        rc = ship_dco.execute(commit_message="feat: test", stage_all=True, repo_dir=str(self.dir))
+        self.assertEqual(rc, 0)
+        self.assertEqual(backups, ["gtm-ship-pre-commit"])
+        self.assertTrue(any(c[:2] == ["git", "add"] for c in cmds))
+        self.assertTrue(any("commit" in c and "-s" in c for c in cmds))
+        exec_uc.execute.assert_called_once()
+
+        ship_cla = ShipUseCase(
+            exec_uc,
+            status_fn=lambda _: "M  a.py\n",
+            contrib_checker=lambda _: {"dco_detected": False, "cla_detected": True},
+            git_runner=fake_runner,
+        )
+        with self.assertRaises(UsageError):
+            ship_cla.execute(commit_message="feat: blocked")
+
+    def test_bootstrap_check_solo_lectura(self) -> None:
+        boot = BootstrapUseCase(
+            project_root=self.dir,
+            check_git_fn=lambda _: {"installed": True, "path": "git", "version": "2.45"},
+        )
+        res = boot.execute(check_only=True)
+        self.assertEqual(res["schema"], "gtm/v1")
+        self.assertEqual(res["data"]["dependencies"]["git"]["status"], "ok")
 
 
 if __name__ == "__main__":
