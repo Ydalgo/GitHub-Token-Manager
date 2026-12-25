@@ -415,6 +415,55 @@ class ExecWithSessionUseCase:
         env["GIT_CONFIG_COUNT"] = str(existing + len(entries))
         return env
 
+    @staticmethod
+    def _outgoing_push_touches_workflows(command: list[str], repo_dir: str | None, runner) -> bool:
+        """Detecta si un ``git push`` incluye commits que modifican ``.github/workflows/``."""
+        if not command or Path(command[0]).stem.lower() != "git":
+            return False
+        pos: list[str] = []
+        skip_next = False
+        for arg in command[1:]:
+            if skip_next:
+                skip_next = False
+                continue
+            if arg in ("-C", "-c", "--git-dir", "--work-tree"):
+                skip_next = True
+                continue
+            if arg.startswith("-"):
+                continue
+            pos.append(arg)
+        if not pos or pos[0].lower() != "push":
+            return False
+        remote = pos[1] if len(pos) >= 2 else "origin"
+        branch = pos[2] if len(pos) >= 3 else None
+        if branch and ":" in branch:
+            branch = branch.split(":", 1)[0]
+        git_bin = command[0]
+        diff_cmd = (
+            [git_bin, "diff", "--name-only", f"{remote}/{branch}..HEAD"]
+            if branch
+            else [git_bin, "show", "--name-only", "--pretty=format:", "HEAD"]
+        )
+        try:
+            proc = runner(diff_cmd, cwd=repo_dir, capture_output=True, text=True, timeout=15)
+            if int(proc.returncode) != 0:
+                proc = runner(
+                    [git_bin, "show", "--name-only", "--pretty=format:", "HEAD"],
+                    cwd=repo_dir,
+                    capture_output=True,
+                    text=True,
+                    timeout=15,
+                )
+            if int(proc.returncode) != 0:
+                return False
+            for line in (proc.stdout or "").splitlines():
+                norm = line.strip().replace("\\", "/").lower()
+                if norm.startswith(".github/workflows/"):
+                    return True
+        except (OSError, subprocess.SubprocessError, TypeError):
+            return False
+        return False
+
     def execute(
         self,
         command: list[str],
@@ -456,6 +505,10 @@ class ExecWithSessionUseCase:
                 f"Operación crítica de cuenta ({crit_reason}): repite con 'gtm exec --confirm-destructive -- ...'",
             )
 
+        effective_perms = permissions
+        if effective_perms is None and self._outgoing_push_touches_workflows(command, repo_dir=repo_dir, runner=runner):
+            effective_perms = {"contents": "write", "workflows": "write"}
+
         ephemeral_token: str | None = None
         if token:
             resolved = token
@@ -465,7 +518,7 @@ class ExecWithSessionUseCase:
             ephemeral_token, _ = self._auto_app_use_case.issue_ephemeral_token(
                 command,
                 repo_dir=repo_dir,
-                permissions=permissions,
+                permissions=effective_perms,
             )
             resolved = ephemeral_token
         else:
@@ -476,7 +529,7 @@ class ExecWithSessionUseCase:
                     ephemeral_token, _ = self._auto_app_use_case.issue_ephemeral_token(
                         command,
                         repo_dir=repo_dir,
-                        permissions=permissions,
+                        permissions=effective_perms,
                     )
                     resolved = ephemeral_token
                 else:
@@ -485,12 +538,12 @@ class ExecWithSessionUseCase:
                 saved,
                 command,
                 repo_dir=repo_dir,
-                permissions=permissions,
+                permissions=effective_perms,
             ):
                 ephemeral_token, _ = self._auto_app_use_case.issue_ephemeral_token(
                     command,
                     repo_dir=repo_dir,
-                    permissions=permissions,
+                    permissions=effective_perms,
                 )
                 resolved = ephemeral_token
             else:
