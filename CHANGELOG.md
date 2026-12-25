@@ -10,6 +10,23 @@ Mientras el proyecto no tenga una primera versión funcional, los cambios corres
 
 ---
 
+## [0.3.1] — 2026-12-25
+
+### Añadido
+
+- Paridad completa del autoactualizador y sincronización de integraciones locales con `ECOSISTEMA_V1` (`Guarda-Tokens` v1.2.3):
+  - `read_version_from_disk()` en `agent_integrator.py` para leer `APP_VERSION` directamente desde disco (usado en `get_version_info()`, `detect_agent_targets()`, `install_agent_integration()` y `run_self_update()`).
+  - Resincronización de integraciones en un subproceso nuevo tras un `git pull --ff-only` con cambios reales (guarda anti-recursión `GTM_UPDATE_RESYNC_CHILD`).
+  - `integraciones_actualizadas` en la salida de `gtm update` y `gtm doctor`.
+  - `auto_sincronizar_integraciones_si_desactualizadas()` local, sin red, idempotente, segura ante `OSError`/`PermissionError` y desactivable con `GT_NO_AUTO_INTEGRATIONS=1` o `GTM_NO_AUTO_INTEGRATIONS=1`.
+  - Conexión silenciosa de la autoactualización en la invocación normal del CLI (omitiendo `version`, `doctor` y `update`) y con reporte explícito en `gtm doctor`.
+  - Generación de `rules/AGENTS.md` en el plugin nativo de Antigravity (`antigravity-plugin`) y regla obligatoria de la triada **`gt` + `norma` + `gtm`** (prohibición de sustitución nativa y fallback solo ante fallo o ausencia) en todas las plantillas.
+  - Detección de idempotencia (`sin_cambios` / `actualizado`) en `install_agent_integration()` y estado `actualizable` de pilares hermanos en `gtm update --check`.
+
+### Pruebas
+
+- Añadidas pruebas unitarias aisladas en `tests/unit/test_updater.py` cubriendo `check_only`, idempotencia (`sin_cambios`), detección de versión más nueva en disco, autoactualización y opt-out por variable de entorno, resincronización post-pull en subproceso, conexión en `doctor`/CLI y validación de la regla obligatoria de la triada.
+
 ## [Sin versión] — 2026-12-11
 
 ### Documentación

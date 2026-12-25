@@ -38,6 +38,7 @@ from github_token_manager.application.use_cases import (
     WhoAmIUseCase,
 )
 from github_token_manager.infrastructure.agent_integrator import (
+    auto_sincronizar_integraciones_si_desactualizadas,
     detect_agent_targets,
     install_agent_integration,
     uninstall_agent_integration,
@@ -338,9 +339,10 @@ def main(argv: list[str] | None = None) -> int:
         "self_update_use_case": SelfUpdateUseCase(
             version_fn=lambda root: get_version_info(root, git_bin=git_bin),
             update_fn=lambda root, **kw: run_self_update(root, git_bin=git_bin, **kw),
-            detect_integrations_fn=detect_agent_targets,
+            detect_integrations_fn=lambda: detect_agent_targets(project_root=project_root),
             project_root=project_root,
         ),
+        "auto_sync_integrations_fn": lambda: auto_sincronizar_integraciones_si_desactualizadas(project_root),
         "local_git_use_case": LocalGitUseCase(
             check_git_installation,
             install_git_optional,

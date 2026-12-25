@@ -6,18 +6,27 @@ from __future__ import annotations
 
 import io
 import json
+import os
 import shutil
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import MagicMock, patch
 from uuid import uuid4
 
 from github_token_manager import __version__
 from github_token_manager.application.use_cases import SelfUpdateUseCase
 from github_token_manager.infrastructure.agent_integrator import (
+    auto_sincronizar_integraciones_si_desactualizadas,
     detect_agent_targets,
     install_agent_integration,
+    read_version_from_disk,
 )
-from github_token_manager.infrastructure.updater import get_version_info, run_self_update
+from github_token_manager.infrastructure.updater import (
+    SUBPROCESS_RESYNC_ENV,
+    get_version_info,
+    run_self_update,
+)
 from github_token_manager.presentation.cli import run
 
 _TMP_ROOT = Path(__file__).resolve().parents[2] / "tmp_tests"
@@ -94,6 +103,189 @@ class UpdaterAndVersionTest(unittest.TestCase):
         self.assertEqual(rc_upd, 0)
         payload_upd = json.loads(out_upd.getvalue())
         self.assertEqual(payload_upd["data"]["version"], __version__)
+        self.assertIn("integraciones_actualizadas", payload_upd["data"])
+
+    def test_check_only_no_crea_ni_modifica_archivos(self) -> None:
+        (self.home / ".gemini").mkdir()
+        (self.home / ".claude").mkdir()
+        res = run_self_update(
+            self.proj,
+            check_only=True,
+            pull=False,
+            update_path=False,
+            update_integrations=True,
+            home=self.home,
+        )
+        self.assertTrue(res["check_only"])
+        self.assertEqual(res["integraciones_actualizadas"], [])
+        self.assertFalse((self.home / ".gemini" / "config").exists())
+        self.assertFalse((self.home / ".claude" / "skills").exists())
+
+    def test_primera_sincronizacion_es_nativa_y_segunda_es_idempotente(self) -> None:
+        (self.home / ".gemini").mkdir()
+        (self.home / ".config" / "opencode").mkdir(parents=True)
+        (self.home / ".codex").mkdir()
+        (self.home / ".claude").mkdir()
+
+        res1 = install_agent_integration("antigravity", self.proj, home=self.home)
+        self.assertFalse(res1["sin_cambios"])
+        agy_root = Path(res1["install_dir"])
+        self.assertTrue((agy_root / "plugin.json").is_file())
+        self.assertTrue((agy_root / "skills" / "github-token-manager" / "SKILL.md").is_file())
+        self.assertTrue((agy_root / "rules" / "AGENTS.md").is_file())
+
+        # Regla estricta de la triada en Antigravity rules/AGENTS.md
+        rules_text = (agy_root / "rules" / "AGENTS.md").read_text(encoding="utf-8")
+        self.assertIn("`gt`", rules_text)
+        self.assertIn("`norma`", rules_text)
+        self.assertIn("`gtm`", rules_text)
+        self.assertIn("Prohibido", rules_text)
+        self.assertIn("gt update --install-missing", rules_text)
+
+        # Segunda pasada idempotente
+        res2 = install_agent_integration("antigravity", self.proj, home=self.home)
+        self.assertTrue(res2["sin_cambios"])
+        self.assertFalse(res2["actualizado"])
+
+        # OpenCode / Codex / Claude Code usan SKILL.md y contienen la regla de la triada
+        for agent in ("opencode", "codex", "claude-code"):
+            first = install_agent_integration(agent, self.proj, home=self.home)
+            self.assertFalse(first["sin_cambios"])
+            skill_text = (Path(first["install_dir"]) / "SKILL.md").read_text(encoding="utf-8")
+            self.assertIn("gt", skill_text)
+            self.assertIn("norma", skill_text)
+            self.assertIn("gtm", skill_text)
+            self.assertIn("Prohibido", skill_text)
+            self.assertIn("Fallback", skill_text)
+            second = install_agent_integration(agent, self.proj, home=self.home)
+            self.assertTrue(second["sin_cambios"])
+
+    def test_auto_sincronizar_detecta_version_nueva_en_disco_y_respeta_opt_out(self) -> None:
+        dep_dir = self.proj / "src" / "github_token_manager"
+        dep_dir.mkdir(parents=True)
+        dep_file = dep_dir / "dependencias.py"
+        dep_file.write_text('APP_VERSION: str = "9.8.7"\n', encoding="utf-8")
+        self.assertEqual(read_version_from_disk(self.proj), "9.8.7")
+
+        (self.home / ".gemini").mkdir()
+        install_agent_integration("antigravity", self.proj, home=self.home)
+
+        # Opt-out con GT_NO_AUTO_INTEGRATIONS y GTM_NO_AUTO_INTEGRATIONS
+        dep_file.write_text('APP_VERSION: str = "9.9.0"\n', encoding="utf-8")
+        for env_key in ("GT_NO_AUTO_INTEGRATIONS", "GTM_NO_AUTO_INTEGRATIONS"):
+            with patch.dict(os.environ, {env_key: "1"}):
+                skipped = auto_sincronizar_integraciones_si_desactualizadas(self.proj, home=self.home)
+                self.assertTrue(skipped["omitido"])
+                self.assertEqual(skipped["integraciones_actualizadas"], [])
+
+        # Sin opt-out resincroniza y actualiza a 9.9.0
+        with patch.dict(os.environ, {}, clear=False):
+            os.environ.pop("GT_NO_AUTO_INTEGRATIONS", None)
+            os.environ.pop("GTM_NO_AUTO_INTEGRATIONS", None)
+            synced = auto_sincronizar_integraciones_si_desactualizadas(self.proj, home=self.home)
+            self.assertFalse(synced["omitido"])
+            self.assertEqual(synced["integraciones_actualizadas"], ["antigravity"])
+            meta = json.loads(
+                (self.home / ".gemini" / "config" / "plugins" / "github-token-manager" / "plugin.json").read_text(
+                    encoding="utf-8"
+                )
+            )
+            self.assertEqual(meta["version"], "9.9.0")
+
+            # Segunda llamada sin cambios
+            synced_again = auto_sincronizar_integraciones_si_desactualizadas(self.proj, home=self.home)
+            self.assertEqual(synced_again["integraciones_actualizadas"], [])
+
+        # Tolerancia a PermissionError
+        with patch(
+            "github_token_manager.infrastructure.agent_integrator.detect_agent_targets",
+            side_effect=PermissionError("sin permiso"),
+        ):
+            safe = auto_sincronizar_integraciones_si_desactualizadas(self.proj, home=self.home)
+            self.assertTrue(safe["omitido"])
+            self.assertEqual(safe["motivo"], "entorno_restringido")
+
+    def test_resincronizacion_post_pull_en_subproceso(self) -> None:
+        (self.proj / ".git").mkdir()
+        calls: list[list[str]] = []
+
+        def fake_run(cmd, **kwargs):
+            calls.append(list(cmd))
+            if "pull" in cmd:
+                return SimpleNamespace(returncode=0, stdout="Updating abc..def\nFast-forward\n", stderr="")
+            if "github_token_manager" in cmd:
+                self.assertEqual(kwargs["env"].get(SUBPROCESS_RESYNC_ENV), "1")
+                return SimpleNamespace(
+                    returncode=0,
+                    stdout=json.dumps({
+                        "schema": "gtm/v1",
+                        "ok": True,
+                        "data": {
+                            "integrations": [{"agent": "antigravity", "sin_cambios": False}],
+                            "integraciones_actualizadas": ["antigravity"],
+                        },
+                    }),
+                    stderr="",
+                )
+            return SimpleNamespace(returncode=0, stdout="abc1234", stderr="")
+
+        with patch.dict(os.environ, {}, clear=False):
+            os.environ.pop(SUBPROCESS_RESYNC_ENV, None)
+            with patch("github_token_manager.infrastructure.updater.subprocess.run", side_effect=fake_run):
+                with patch("github_token_manager.infrastructure.updater.detect_agent_targets", return_value=[]):
+                    res = run_self_update(
+                        self.proj,
+                        check_only=False,
+                        pull=True,
+                        update_path=False,
+                        update_integrations=True,
+                        home=None,
+                    )
+
+        self.assertTrue(res["resincronizado_en_subproceso"])
+        self.assertEqual(res["integraciones_actualizadas"], ["antigravity"])
+        self.assertTrue(any("github_token_manager" in c for c in calls))
+
+    def test_cli_y_doctor_invocan_auto_sync_segun_corresponda(self) -> None:
+        auto_sync = MagicMock(return_value={
+            "omitido": False,
+            "integraciones": [{"agent": "antigravity", "installed": True, "up_to_date": True}],
+            "integraciones_actualizadas": ["antigravity"],
+        })
+        doctor_uc = MagicMock()
+        doctor_uc.execute.return_value = {"schema": "gtm/v1", "ok": True, "data": {"checks": []}}
+        platform_uc = MagicMock()
+        platform_uc.execute.return_value = {"schema": "gtm/v1", "ok": True, "data": {}}
+        upd_uc = MagicMock()
+        upd_uc.version_status.return_value = {"schema": "gtm/v1", "ok": True, "data": {}}
+        upd_uc.update.return_value = {"schema": "gtm/v1", "ok": True, "data": {}}
+
+        deps = {
+            "stdout": io.StringIO(),
+            "stderr": io.StringIO(),
+            "doctor_use_case": doctor_uc,
+            "platform_use_case": platform_uc,
+            "self_update_use_case": upd_uc,
+            "auto_sync_integrations_fn": auto_sync,
+        }
+
+        # version y update --check NO disparan auto_sync
+        run(["version"], deps=deps)
+        run(["update", "--check"], deps=deps)
+        self.assertEqual(auto_sync.call_count, 0)
+
+        # Comando normal SI dispara auto_sync silenciosamente
+        run(["platform"], deps=deps)
+        self.assertEqual(auto_sync.call_count, 1)
+
+        # doctor SI dispara auto_sync y devuelve integraciones + integraciones_actualizadas
+        out_doc = io.StringIO()
+        deps["stdout"] = out_doc
+        run(["doctor"], deps=deps)
+        self.assertEqual(auto_sync.call_count, 2)
+        payload = json.loads(out_doc.getvalue())
+        self.assertEqual(payload["data"]["integraciones_actualizadas"], ["antigravity"])
+        self.assertEqual(len(payload["data"]["integraciones"]), 1)
 
 
 if __name__ == "__main__":

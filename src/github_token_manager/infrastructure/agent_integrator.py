@@ -20,6 +20,74 @@ from github_token_manager import __version__
 from github_token_manager.errors import UsageError
 
 _VERSION_MARKER_RE = re.compile(r"<!--\s*gtm-version:\s*([^\s>]+)\s*-->")
+_DISK_VERSION_RE = re.compile(
+    r"""^APP_VERSION\s*(?::\s*[^=]+)?\s*=\s*["']([^"']+)["']""",
+    re.MULTILINE,
+)
+
+AUTO_INTEGRATIONS_OPT_OUT_ENVS = (
+    "GT_NO_AUTO_INTEGRATIONS",
+    "GTM_NO_AUTO_INTEGRATIONS",
+)
+_OPT_OUT_VALUES = {"1", "true", "yes", "on"}
+
+
+def read_version_from_disk(project_root: Path | None = None) -> str:
+    """Lee APP_VERSION desde dependencias.py en disco para reflejar cambios post-pull."""
+    candidates: list[Path] = []
+    if project_root is not None:
+        candidates.append(project_root / "src" / "github_token_manager" / "dependencias.py")
+    candidates.append(Path(__file__).resolve().parents[1] / "dependencias.py")
+    for candidate in candidates:
+        try:
+            if candidate.is_file():
+                match = _DISK_VERSION_RE.search(candidate.read_text(encoding="utf-8", errors="ignore"))
+                if match:
+                    return match.group(1).strip()
+        except OSError:
+            continue
+    return __version__
+
+
+def _auto_integrations_disabled() -> bool:
+    for env_name in AUTO_INTEGRATIONS_OPT_OUT_ENVS:
+        if os.environ.get(env_name, "").strip().lower() in _OPT_OUT_VALUES:
+            return True
+    return False
+
+
+def _write_if_changed(path: Path, content: str) -> bool:
+    """Escribe el archivo solo si no existe o su contenido cambió. Devuelve True si escribió."""
+    try:
+        if path.is_file() and path.read_text(encoding="utf-8") == content:
+            return False
+    except OSError:
+        pass
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(content, encoding="utf-8")
+    return True
+
+
+def _triad_rules_markdown(version: str) -> str:
+    """Genera la regla estricta obligatoria de la triada gt + norma + gtm."""
+    return (
+        f"<!-- gtm-version: {version} -->\n"
+        "# Regla obligatoria — Triada `gt` + `norma` + `gtm`\n\n"
+        "> **Uso obligatorio sin excepciones.** Prohibido sustituir `gt`, `norma` o `gtm` "
+        "por comandos nativos o manuales equivalentes.\n\n"
+        "1. **Exploración y ahorro de tokens (`gt`):** usa `gt tree`, `gt search`, `gt symbols`, "
+        "`gt read`, `gt log`, `gt sql` y `gt verify` en lugar de lecturas o búsquedas masivas nativas.\n"
+        "2. **Gobernanza y auditoría (`norma`):** ejecuta `norma contexto` antes de modificar código o "
+        "documentación y `norma verificar`, `norma auditar documentacion` y `norma auditar seguridad` "
+        "antes de entregar.\n"
+        "3. **Git y GitHub autenticado (`gtm`):** delega toda operación Git/GitHub en `gtm` "
+        "sin exponer tokens ni tocar `.git/config`.\n"
+        "4. **Excepción única de fallback (solo ante fallo real):** únicamente si alguno de los 3 falla "
+        "al ejecutarse o no está en `PATH`:\n"
+        "   - Indica en 1 línea qué pilar falló y el error exacto (sin secretos).\n"
+        "   - Si falta en `PATH`, ejecuta `gt doctor` o `gt update --install-missing` una vez.\n"
+        "   - Usa fallback nativo **solo** para el pilar caído, manteniendo obligatorios los otros dos.\n"
+    )
 
 SUPPORTED_AGENTS = (
     "antigravity",
@@ -126,7 +194,12 @@ def _skill_markdown(
         "7. Revocación reforzada tras terminar tarea:\n"
         f"   - Si el usuario activa modo reforzado o terminas una tarea sensible con token F2 guardado en sesión, ejecuta `{launcher} app revoke` (o usa `exec --revoke-after -- <comando>`).\n"
         "8. Nota para entornos sandbox en Windows:\n"
-        "   - En Windows, `git add` / `git commit` pueden fallar dentro del sandbox con `Permission denied` al crear `.git/index.lock`, y `gtm exec` / `lanzador.cmd` requieren acceso de red a GitHub y acceso a su carpeta/credenciales fuera del workspace; ejecútalos fuera del sandbox cuando aplique para evitar reintentos.\n"
+        "   - En Windows, `git add` / `git commit` pueden fallar dentro del sandbox con `Permission denied` al crear `.git/index.lock`, y `gtm exec` / `lanzador.cmd` requieren acceso de red a GitHub y acceso a su carpeta/credenciales fuera del workspace; ejecútalos fuera del sandbox cuando aplique para evitar reintentos.\n\n"
+        "## Regla obligatoria de la triada (`gt` + `norma` + `gtm`)\n\n"
+        "- **Prohibido** sustituir `gt`, `norma` o `gtm` por comandos nativos equivalentes.\n"
+        "- Usa `gt` para ahorro de tokens/exploración, `norma` para gobernanza/auditorías y `gtm` para Git/GitHub autenticado.\n"
+        "- **Fallback permitido únicamente** si alguno de los 3 falla o no está en `PATH`: reporta el error en 1 línea, "
+        "intenta `gt doctor` / `gt update --install-missing` si falta, y mantén obligatorios los otros dos pilares.\n"
     )
 
 
@@ -217,10 +290,11 @@ def _read_installed_version(install_dir: Path, fmt: str) -> str | None:
     return None
 
 
-def detect_agent_targets(home: Path | None = None) -> list[dict]:
+def detect_agent_targets(home: Path | None = None, project_root: Path | None = None) -> list[dict]:
     """Inspecciona el estado de detección, instalación y versión de cada agente."""
     use_host_env = home is None
     root_home = home or Path.home()
+    target_version = read_version_from_disk(project_root)
     items: list[dict] = []
     for agent in SUPPORTED_AGENTS:
         spec = _agent_spec(agent, root_home, use_host_env=use_host_env)
@@ -229,16 +303,29 @@ def detect_agent_targets(home: Path | None = None) -> list[dict]:
         probe_dirs: list[Path] = spec.get("probe_dirs") or [base_dir]
         try:
             detected = base_dir.is_dir() or any(p.is_dir() for p in probe_dirs)
-            installed = (
-                (install_dir / "plugin.json").is_file()
-                if spec["format"] == "antigravity-plugin"
-                else (install_dir / "SKILL.md").is_file()
-            )
+            if spec["format"] == "antigravity-plugin":
+                installed = (install_dir / "plugin.json").is_file()
+            else:
+                installed = (install_dir / "SKILL.md").is_file()
         except OSError:
             detected = False
             installed = False
         installed_version = _read_installed_version(install_dir, spec["format"]) if installed else None
-        up_to_date = bool(installed and installed_version == __version__)
+        rules_ok = True
+        if installed and spec["format"] == "antigravity-plugin":
+            rules_file = install_dir / "rules" / "AGENTS.md"
+            try:
+                rules_text = rules_file.read_text(encoding="utf-8", errors="ignore") if rules_file.is_file() else ""
+                rules_ok = bool(
+                    rules_file.is_file()
+                    and f"<!-- gtm-version: {target_version} -->" in rules_text
+                    and "gt" in rules_text
+                    and "norma" in rules_text
+                    and "gtm" in rules_text
+                )
+            except OSError:
+                rules_ok = False
+        up_to_date = bool(installed and installed_version == target_version and rules_ok)
         items.append({
             "agent": agent,
             "format": spec["format"],
@@ -247,7 +334,7 @@ def detect_agent_targets(home: Path | None = None) -> list[dict]:
             "detected": detected,
             "installed": installed,
             "installed_version": installed_version,
-            "current_version": __version__,
+            "current_version": target_version,
             "up_to_date": up_to_date,
         })
     return items
@@ -259,9 +346,10 @@ def install_agent_integration(
     home: Path | None = None,
     custom_dir: str | None = None,
 ) -> dict:
-    """Instala el plugin o skill adaptado al agente y sistema operativo."""
+    """Instala o sincroniza el plugin/skill adaptado al agente de forma idempotente."""
     use_host_env = home is None
     root_home = home or Path.home()
+    version = read_version_from_disk(project_root)
     spec = _agent_spec(agent, root_home, use_host_env=use_host_env)
     install_dir = Path(custom_dir).expanduser().resolve() if custom_dir else spec["install_dir"]
     launcher = _launcher_command(project_root, agent=agent)
@@ -269,48 +357,102 @@ def install_agent_integration(
     skill_text = _skill_markdown(
         launcher,
         fallback_launcher=fallback,
-        version=__version__,
+        version=version,
         project_root=project_root,
     )
+    changed = False
 
     if spec["format"] == "antigravity-plugin":
         skill_dir = install_dir / "skills" / "github-token-manager"
-        skill_dir.mkdir(parents=True, exist_ok=True)
         plugin_meta = {
             "name": "github-token-manager",
-            "version": __version__,
+            "version": version,
             "description": "Autentica git y gh en cualquier proyecto usando GitHub Token Manager.",
         }
-        (install_dir / "plugin.json").write_text(
+        changed |= _write_if_changed(
+            install_dir / "plugin.json",
             json.dumps(plugin_meta, ensure_ascii=False, indent=2) + "\n",
-            encoding="utf-8",
         )
-        (skill_dir / "SKILL.md").write_text(skill_text, encoding="utf-8")
+        changed |= _write_if_changed(skill_dir / "SKILL.md", skill_text)
+        changed |= _write_if_changed(
+            install_dir / "rules" / "AGENTS.md",
+            _triad_rules_markdown(version),
+        )
     else:
-        install_dir.mkdir(parents=True, exist_ok=True)
-        (install_dir / "SKILL.md").write_text(skill_text, encoding="utf-8")
+        changed |= _write_if_changed(install_dir / "SKILL.md", skill_text)
         if spec["format"] == "cursor-skill-mdc":
             rules_dir = spec["base_dir"] / "rules"
             if custom_dir:
                 rules_dir = install_dir
-            rules_dir.mkdir(parents=True, exist_ok=True)
             mdc = (
                 "---\n"
                 "description: Usar GitHub Token Manager para git y gh contra GitHub\n"
                 "alwaysApply: false\n"
                 "---\n\n"
-                f"<!-- gtm-version: {__version__} -->\n"
+                f"<!-- gtm-version: {version} -->\n"
                 f"Para operar con GitHub usa `{launcher} exec -- <comando>`.\n"
+                "Respeta la triada obligatoria `gt` + `norma` + `gtm`; fallback solo ante fallo o ausencia.\n"
             )
-            (rules_dir / "github-token-manager.mdc").write_text(mdc, encoding="utf-8")
+            changed |= _write_if_changed(rules_dir / "github-token-manager.mdc", mdc)
 
     return {
         "agent": agent,
         "format": spec["format"],
         "install_dir": str(install_dir),
         "launcher": launcher,
-        "version": __version__,
+        "version": version,
         "installed": True,
+        "sin_cambios": not changed,
+        "actualizado": changed,
+    }
+
+
+def auto_sincronizar_integraciones_si_desactualizadas(
+    project_root: Path,
+    home: Path | None = None,
+) -> dict:
+    """Sincroniza localmente (sin red) las integraciones ausentes o desactualizadas.
+
+    Segura en entornos restringidos: captura OSError/PermissionError sin lanzar excepciones.
+    Desactivable con `GT_NO_AUTO_INTEGRATIONS=1` o `GTM_NO_AUTO_INTEGRATIONS=1`.
+    """
+    if _auto_integrations_disabled():
+        return {
+            "omitido": True,
+            "motivo": "opt_out",
+            "integraciones": [],
+            "integraciones_actualizadas": [],
+        }
+    try:
+        targets = detect_agent_targets(home=home, project_root=project_root)
+    except (OSError, PermissionError, ValueError):
+        return {
+            "omitido": True,
+            "motivo": "entorno_restringido",
+            "integraciones": [],
+            "integraciones_actualizadas": [],
+        }
+
+    updated: list[str] = []
+    results: list[dict] = []
+    for item in targets:
+        if not item.get("detected"):
+            continue
+        if item.get("installed") and item.get("up_to_date"):
+            results.append(item)
+            continue
+        try:
+            res = install_agent_integration(item["agent"], project_root, home=home)
+            results.append(res)
+            if not res.get("sin_cambios"):
+                updated.append(item["agent"])
+        except (OSError, PermissionError, ValueError):
+            results.append({**item, "error": "no_se_pudo_sincronizar"})
+
+    return {
+        "omitido": False,
+        "integraciones": results,
+        "integraciones_actualizadas": updated,
     }
 
 

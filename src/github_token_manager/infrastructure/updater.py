@@ -4,6 +4,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 import platform as _platform
 import shutil
@@ -11,12 +12,14 @@ import subprocess
 import sys
 from pathlib import Path
 
-from github_token_manager import __version__
 from github_token_manager.dependencias import default_tools_dir, detect_ecosystem_pillars
 from github_token_manager.infrastructure.agent_integrator import (
     detect_agent_targets,
     install_agent_integration,
+    read_version_from_disk,
 )
+
+SUBPROCESS_RESYNC_ENV = "GTM_UPDATE_RESYNC_CHILD"
 
 
 def _git_output(args: list[str], cwd: Path, git_bin: str = "git") -> tuple[int, str, str]:
@@ -34,15 +37,16 @@ def _git_output(args: list[str], cwd: Path, git_bin: str = "git") -> tuple[int, 
 
 
 def get_version_info(project_root: Path, git_bin: str = "git") -> dict:
-    """Devuelve la versión del paquete, commit local, entorno y pilares hermanos."""
+    """Devuelve la versión del paquete (leída en disco), commit local, entorno y pilares hermanos."""
     commit: str | None = None
     if (project_root / ".git").exists():
         rc, out, _ = _git_output(["rev-parse", "--short", "HEAD"], project_root, git_bin=git_bin)
         if rc == 0 and out:
             commit = out
-    display = f"{__version__}+{commit}" if commit else __version__
+    version = read_version_from_disk(project_root)
+    display = f"{version}+{commit}" if commit else version
     return {
-        "version": __version__,
+        "version": version,
         "git_commit": commit,
         "display_version": display,
         "project_root": str(project_root),
@@ -163,6 +167,62 @@ def _manage_ecosystem_pillar(
     return entry
 
 
+def _resync_integrations_subprocess(project_root: Path) -> tuple[bool, list[dict], list[str]]:
+    """Relanza la sincronización de integraciones en un subproceso nuevo tras git pull."""
+    env = dict(os.environ)
+    env[SUBPROCESS_RESYNC_ENV] = "1"
+    src_dir = project_root / "src"
+    if src_dir.is_dir():
+        existing_py = env.get("PYTHONPATH", "")
+        env["PYTHONPATH"] = f"{src_dir}{os.pathsep}{existing_py}" if existing_py else str(src_dir)
+    cmd = [
+        sys.executable,
+        "-m",
+        "github_token_manager",
+        "--compact",
+        "update",
+        "--no-pull",
+        "--no-path",
+    ]
+    try:
+        proc = subprocess.run(
+            cmd,
+            cwd=str(project_root),
+            capture_output=True,
+            text=True,
+            timeout=60,
+            env=env,
+        )
+        if proc.returncode != 0 or not proc.stdout.strip():
+            return False, [], []
+        payload = json.loads(proc.stdout.strip().splitlines()[-1])
+        data = payload.get("data") if isinstance(payload, dict) else None
+        if not isinstance(data, dict):
+            return False, [], []
+        return (
+            True,
+            list(data.get("integrations") or []),
+            list(data.get("integraciones_actualizadas") or []),
+        )
+    except (OSError, subprocess.SubprocessError, ValueError):
+        return False, [], []
+
+
+def _check_pillar_readonly(info: dict, tools_dir: Path, git_bin: str = "git") -> dict:
+    """Inspecciona el estado de un pilar hermano sin modificar archivos ni ejecutar fetch."""
+    entry = dict(info)
+    target_dir = tools_dir / str(info["dir_nombre"])
+    entry["target_dir"] = str(target_dir)
+    if entry.get("instalada") and (target_dir / ".git").exists():
+        rc_cnt, out_cnt, _ = _git_output(["rev-list", "--count", "HEAD..@{u}"], target_dir, git_bin=git_bin)
+        if rc_cnt == 0 and out_cnt.isdigit():
+            behind = int(out_cnt)
+            entry["behind_commits"] = behind
+            if behind > 0:
+                entry["estado"] = "actualizable"
+    return entry
+
+
 def run_self_update(
     project_root: Path,
     check_only: bool = False,
@@ -178,6 +238,7 @@ def run_self_update(
     """Comprueba o ejecuta la actualización de código, PATH, extensiones y pilares del ecosistema."""
     before = get_version_info(project_root, git_bin=git_bin)
     git_info: dict = {"skipped": not pull}
+    pulled_new_changes = False
 
     if pull and (project_root / ".git").exists():
         if check_only:
@@ -198,6 +259,8 @@ def run_self_update(
                 "output": out_pull or err_pull,
                 "error": err_pull if rc_pull != 0 else None,
             }
+            if rc_pull == 0 and out_pull and "already up to date" not in out_pull.lower():
+                pulled_new_changes = True
     elif pull:
         git_info = {"skipped": True, "reason": "No es un repositorio Git"}
 
@@ -206,23 +269,36 @@ def run_self_update(
     if not check_only and update_path and os.name == "nt":
         path_info = ensure_windows_path_shim(project_root)
 
-    targets = detect_agent_targets(home=home)
+    targets = detect_agent_targets(home=home, project_root=project_root)
+    detected_targets = [t for t in targets if t.get("detected")]
     installed_targets = [t for t in targets if t.get("installed")]
     integrations_out: list[dict] = []
+    updated_agents: list[str] = []
+    resynced_in_subprocess = False
 
     if check_only:
-        integrations_out = installed_targets
+        integrations_out = detected_targets or installed_targets
     elif update_integrations:
-        for item in installed_targets:
-            res = install_agent_integration(item["agent"], project_root, home=home)
-            integrations_out.append(res)
+        if pulled_new_changes and home is None and not os.environ.get(SUBPROCESS_RESYNC_ENV):
+            ok_sub, sub_items, sub_updated = _resync_integrations_subprocess(project_root)
+            if ok_sub:
+                resynced_in_subprocess = True
+                integrations_out = sub_items
+                updated_agents = sub_updated
+        if not resynced_in_subprocess:
+            to_sync = detected_targets if detected_targets else installed_targets
+            for item in to_sync:
+                res = install_agent_integration(item["agent"], project_root, home=home)
+                integrations_out.append(res)
+                if not res.get("sin_cambios"):
+                    updated_agents.append(item["agent"])
 
     resolved_tools_dir = Path(tools_dir).expanduser() if tools_dir else default_tools_dir()
     pillars_raw = detect_ecosystem_pillars()
     ecosystem_out: dict[str, dict] = {}
     for slug, pinfo in pillars_raw.items():
         if check_only:
-            ecosystem_out[slug] = dict(pinfo)
+            ecosystem_out[slug] = _check_pillar_readonly(pinfo, resolved_tools_dir, git_bin=git_bin)
         else:
             ecosystem_out[slug] = _manage_ecosystem_pillar(
                 slug,
@@ -246,5 +322,7 @@ def run_self_update(
         "tools_dir": str(resolved_tools_dir),
         "ecosystem": ecosystem_out,
         "integrations": integrations_out,
+        "integraciones_actualizadas": updated_agents,
+        "resincronizado_en_subproceso": resynced_in_subprocess,
         "outdated_integrations_before": outdated,
     }

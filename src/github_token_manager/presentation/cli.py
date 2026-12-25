@@ -709,6 +709,16 @@ def _run_doctor(args: argparse.Namespace, deps: dict) -> int:
                 f"Pilares faltantes en PATH ({', '.join(missing)}): ejecuta 'gtm update --install-missing'"
             )
             payload["data"]["recomendaciones"] = recs
+        auto_sync_fn = deps.get("auto_sync_integrations_fn")
+        if callable(auto_sync_fn):
+            try:
+                sync_res = auto_sync_fn()
+                if isinstance(sync_res, dict):
+                    payload["data"]["integraciones"] = sync_res.get("integraciones", [])
+                    payload["data"]["integraciones_actualizadas"] = sync_res.get("integraciones_actualizadas", [])
+            except Exception:
+                payload["data"].setdefault("integraciones", [])
+                payload["data"].setdefault("integraciones_actualizadas", [])
     _emit_json(payload)
     return 0 if payload.get("ok") else EXIT_USAGE_OR_CONFIG
 
@@ -968,6 +978,18 @@ def run(argv: list[str] | None = None, deps: dict | None = None) -> int:
 
     _COMPACT = bool(getattr(args, "compact", False))
     _ERRORS_TO_STDOUT = bool(getattr(args, "errors_to_stdout", False))
+
+    # Autoactualización silenciosa de integraciones locales (sin red),
+    # omitiendo `version`, `doctor` (ya la invoca y reporta) y `update`
+    # (gestiona explícitamente --check y --no-integrations).
+    cmd = getattr(args, "command", None)
+    if cmd not in ("version", "doctor", "update"):
+        auto_sync_fn = deps.get("auto_sync_integrations_fn")
+        if callable(auto_sync_fn) and not os.environ.get("GTM_UPDATE_RESYNC_CHILD"):
+            try:
+                auto_sync_fn()
+            except Exception:
+                pass
 
     try:
         return int(args.func(args, deps))
