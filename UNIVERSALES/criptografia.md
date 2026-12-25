@@ -9,6 +9,17 @@ Declarar la politica criptografica del proyecto y su plan de migracion postcuant
 - Plan de migracion PQC por fases.
 - Verificacion: `norma auditar seguridad` comprueba la declaracion PQC; el detalle de controles esta en [seguridad.md](seguridad.md) y en [docs/PRUEBAS/auditoria_seguridad.md](../docs/PRUEBAS/auditoria_seguridad.md).
 
+## Inventario criptografico
+
+| ID | Componente | Algoritmo / mecanismo actual | Finalidad | Estado PQC | Destino PQC | Trigger / revision |
+|---|---|---|---|---|---|---|
+| CRY-01 | `infrastructure/session_store.py` | DPAPI (Windows) / `0600` (POSIX) | Custodia local de sesion y cache temporal | Dependiente de SO | Cifrado hibrido de plataforma / ML-KEM | Anual (2027-12) |
+| CRY-02 | `infrastructure/cloud_crypto.py` | AES-256-GCM (clave simetrica E2EE) | Cifrado de respaldos remotos en nube ([ADR-0008](../docs/DECISIONES/ADR-0008-respaldo-remoto-nube-cifrado.md)) | Simetrico resistente (256 bits); envoltura de clave pendiente | Envoltura hibrida ML-KEM-768 + clasico | Cuando `cryptography` publique soporte estable |
+| CRY-03 | `infrastructure/pem_store.py` | DPAPI / `0600` + custodia por niveles ([ADR-0009](../docs/DECISIONES/ADR-0009-custodia-pem-y-revocacion-reforzada.md)) | Proteccion de claves PEM de GitHub App | Dependiente de SO | Envoltura hibrida ML-KEM | Anual (2027-12) |
+| CRY-04 | `infrastructure/github_api.py`, `oauth.py`, `cloud_providers.py` | HTTPS / TLS 1.3 del sistema | Transito con GitHub y proveedores de nube | Clasico (terceros) | TLS hibrido X25519MLKEM768 | Cuando GitHub y proveedores lo habiliten |
+| CRY-05 | `infrastructure/jwt_signer.py` | RS256 (RSA >= 2048) | Firma JWT de GitHub App ([ADR-0004](../docs/DECISIONES/ADR-0004-criptografia-firma-jwt.md)) | Excepcion impuesta por API de GitHub | ML-DSA / hibrido cuando la API lo admita | Revision anual (2027-12) o anuncio de GitHub |
+| CRY-06 | `infrastructure/tools.py`, `updater.py`, `asegurar_python.ps1` | SHA-256 | Verificacion de integridad de descargas y runtime | Resistente (preimagen 256 bits) | Mantener SHA-256 / SHA-3 | Anual (2027-12) |
+
 ## Estado actual
 | Superficie | Mecanismo actual | Observacion |
 |---|---|---|

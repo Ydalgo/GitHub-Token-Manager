@@ -6,37 +6,39 @@ Garantizar que todo elemento del proyecto es verificable: código, arquitectura,
 
 ## 2. Estado actual verificado
 
-- Suite propia: **106 pruebas** (94 unitarias, 8 de integración y 4 de conformidad sobre el contrato `gtm/v1`), en verde en Windows local y en el CI multiplataforma (`ubuntu-latest` y `windows-latest`, workflow `ci.yml`).
+- Suite propia: **167 pruebas** (155 unitarias, 8 de integración y 4 de conformidad sobre el contrato `gtm/v1`), en verde en Windows local y en el CI multiplataforma (`ubuntu-latest` y `windows-latest`, Python `3.10` y `3.12`, workflow `ci.yml`).
 - Comando: con el layout `src/` sin instalar, fijando `PYTHONPATH=src` y ejecutando `python -m unittest discover -s tests -v`.
 - Seguridad: controles verificados por pruebas automáticas (cifrado en reposo, TTL de sesión, cero secretos en salidas, inyección mínima en `exec`, validación de perfiles, integridad SHA-256), registrados en [docs/PRUEBAS/auditoria_seguridad.md](docs/PRUEBAS/auditoria_seguridad.md).
 - Auditorías NORMA en el CI (workflow `verificar.yml`): documentación bloqueante; seguridad en modo asesor (véase el apartado 4).
+- Escaneo de dependencias en CI (`ci.yml`, job `seguridad-dependencias`): `pip-audit --desc` sobre `PyJWT` y `cryptography`, en verde.
 - La regla de dependencia entre capas (ADR-0003) se comprueba con una prueba automática de la suite.
 
 ## 3. Familias de prueba aplicadas
 
 | Familia SIVP | Aplicación en GTM |
 |---|---|
-| TST-02 Unitarias | Dominio, casos de uso, CLI, firma JWT, `SessionStore`, F2, perfiles, respaldo, custodia PEM |
-| TST-16 API e interoperabilidad | Clientes de la API de GitHub y OAuth device flow contra servidor local simulado |
+| TST-02 Unitarias | Dominio, casos de uso, CLI, firma JWT, `SessionStore`, F2, perfiles, respaldo, custodia PEM (155 pruebas) |
+| TST-16 API e interoperabilidad | Clientes de la API de GitHub y OAuth device flow contra servidor local simulado (8 pruebas) |
 | TST-10 Seguridad | Ausencia de secretos en registros/salidas; escaneo de secretos en el CI |
-| TST-13 Compatibilidad | Windows y Ubuntu en local y en GitHub Actions |
-| TST-19 Documentación | `norma auditar documentacion`: obligatorios, enlaces, coherencia |
-| TST-21 Dependencias | Pendiente: escaneo de dependencias y vulnerabilidades en el CI (PyJWT, cryptography) |
+| TST-13 Compatibilidad | Windows y Ubuntu, Python `3.10` y `3.12`, en local y en GitHub Actions |
+| TST-19 Documentación | `norma auditar documentacion`: obligatorios, enlaces, coherencia (14/14 OK) |
+| TST-21 Dependencias | Activo en `ci.yml` (`seguridad-dependencias`): `pip-audit --desc` sobre `PyJWT` y `cryptography` |
 | TST-18 Recuperación | Respaldo local `short`/`long` y restauración (ADR-0007) con pruebas |
 
-Las familias no aplicadas aún (rendimiento, carga, accesibilidad) quedan registradas como pendientes en el roadmap, no como superadas.
+Las familias no aplicadas aún (carga, accesibilidad) quedan registradas como pendientes en el roadmap, no como superadas.
 
 ## 4. Evidencias y falsos positivos
 
 - Ninguna verificación se declara superada sin evidencia ejecutada y registrada.
 - La auditoría de seguridad de NORMA, en modo asesor en el CI, marca como «secreto» los identificadores `token`/`secret`/`password` (p. ej. anotaciones `token: str`), omnipresentes porque el proyecto es un gestor de tokens. Esos hallazgos son falsos positivos conocidos; el paso bloqueante equivalente es el escaneo de patrones de secreto reales (excluidos los fixtures falsos de `tests/`). El refinado del auditor corresponde a NORMA.
-- Hallazgo real conocido: `hashlib.sha1(...)[:8]` en `infrastructure/backup_store.py` se usa solo como identificador corto de directorio, no para proteger datos; queda registrado en [UNIVERSALES/criptografia.md](UNIVERSALES/criptografia.md) para su sustitución.
+- Sin usos de MD5 ni SHA-1 en `src/github_token_manager/` (excepción histórica retirada en [UNIVERSALES/criptografia.md](UNIVERSALES/criptografia.md)).
+- **`sbom.spdx.json` mantenido manualmente:** incluye versión `0.3.1` y las dependencias opcionales `PyJWT` y `cryptography` (ADR-0004, ADR-0008). El aviso del auditor de NORMA se debe a que su generador solo inspecciona `pyproject.toml` (añadiría `setuptools` y eliminaría las opcionales).
 
 ## 5. Modalidades de ejecución
 
 - **Cambios:** procedimientos de [PROCEDIMIENTOS/verificar-cambios.md](PROCEDIMIENTOS/verificar-cambios.md) antes de cada commit o PR.
 - **Automática por evento:** `ci.yml` y `verificar.yml` en push a `main` y en pull requests.
-- **Completa:** suite completa de 106 pruebas más ambas auditorías NORMA antes de publicar una versión.
+- **Completa:** suite completa de 167 pruebas más ambas auditorías NORMA antes de publicar una versión.
 
 ## 6. Reglas transversales
 
