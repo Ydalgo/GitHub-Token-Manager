@@ -10,6 +10,7 @@ import os
 import shutil
 import unittest
 from pathlib import Path
+from unittest import mock
 from uuid import uuid4
 
 from github_token_manager.application.use_cases import (
@@ -20,7 +21,11 @@ from github_token_manager.application.use_cases import (
     WhoAmIUseCase,
 )
 from github_token_manager.errors import AuthError, UsageError
-from github_token_manager.infrastructure.session_store import FileSessionStore
+from github_token_manager.infrastructure.audit_log import HashChainedAuditLog
+from github_token_manager.infrastructure.session_store import (
+    FileSessionStore,
+    retry_on_permission_error,
+)
 from github_token_manager.presentation.cli import run
 from github_token_manager.presentation.menu import run_menu
 
@@ -92,6 +97,66 @@ class FileSessionStoreTest(unittest.TestCase):
         with self.assertRaises(UsageError) as ctx:
             self.store.load()
         self.assertNotIn("NO_ES_BASE64", str(ctx.exception))
+
+    def test_retry_on_permission_error_recupera_y_propaga_si_persiste(self) -> None:
+        calls = {"n": 0}
+
+        def _flaky() -> str:
+            calls["n"] += 1
+            if calls["n"] < 3:
+                raise PermissionError("bloqueo transitorio")
+            return "ok"
+
+        with mock.patch("github_token_manager.infrastructure.session_store.time.sleep"):
+            self.assertEqual(retry_on_permission_error(_flaky, attempts=3), "ok")
+        self.assertEqual(calls["n"], 3)
+
+        def _always_fail() -> None:
+            raise PermissionError("bloqueo persistente")
+
+        with mock.patch("github_token_manager.infrastructure.session_store.time.sleep"):
+            with self.assertRaises(PermissionError):
+                retry_on_permission_error(_always_fail, attempts=2)
+
+    def test_save_reintenta_ante_permission_error_en_replace(self) -> None:
+        real_replace = os.replace
+        calls = {"n": 0}
+
+        def _flaky_replace(src, dst) -> None:
+            calls["n"] += 1
+            if calls["n"] < 2:
+                raise PermissionError("archivo en uso")
+            real_replace(src, dst)
+
+        with mock.patch("github_token_manager.infrastructure.session_store.os.replace", side_effect=_flaky_replace):
+            with mock.patch("github_token_manager.infrastructure.session_store.time.sleep"):
+                self.store.save("tok-reintento")
+        self.assertEqual(calls["n"], 2)
+        self.assertEqual(self.store.load(), "tok-reintento")
+
+    def test_audit_log_reintenta_ante_permission_error_y_conserva_cadena(self) -> None:
+        audit = HashChainedAuditLog(self.dir)
+        audit.record("git", "status", "rc_0")
+
+        real_open = Path.open
+        calls = {"n": 0}
+
+        def _flaky_open(path_obj: Path, *args, **kwargs):
+            mode = args[0] if args else kwargs.get("mode", "r")
+            if path_obj.name == "audit.jsonl" and "a" in str(mode):
+                calls["n"] += 1
+                if calls["n"] < 2:
+                    raise PermissionError("audit.jsonl bloqueado")
+            return real_open(path_obj, *args, **kwargs)
+
+        with mock.patch.object(Path, "open", _flaky_open):
+            with mock.patch("github_token_manager.infrastructure.session_store.time.sleep"):
+                audit.record("git", "add", "rc_0")
+
+        self.assertEqual(calls["n"], 2)
+        result = audit.verify_chain()
+        self.assertTrue(result["valid"])
+        self.assertEqual(result["entries"], 2)
 
 
 class CliSessionIntegrationTest(unittest.TestCase):

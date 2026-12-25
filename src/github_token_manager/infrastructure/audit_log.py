@@ -9,7 +9,10 @@ import json
 from datetime import datetime, timezone
 from pathlib import Path
 
-from github_token_manager.infrastructure.session_store import normalize_profile
+from github_token_manager.infrastructure.session_store import (
+    normalize_profile,
+    retry_on_permission_error,
+)
 
 _GENESIS_HASH = "0" * 64
 
@@ -41,20 +44,24 @@ class HashChainedAuditLog:
 
     def record(self, binary: str, subcommand: str, outcome: str, detail: str = "") -> dict:
         self._dir.mkdir(parents=True, exist_ok=True)
-        prev = self._last_hash()
-        core = {
-            "ts": datetime.now(timezone.utc).isoformat(),
-            "profile": self._profile,
-            "binary": Path(binary).stem.lower() if binary else "",
-            "subcommand": subcommand[:64],
-            "outcome": outcome,
-            "detail": detail[:160],
-            "prev_hash": prev,
-        }
-        entry = {**core, "entry_hash": self._compute_hash(core)}
-        with self._path.open("a", encoding="utf-8") as fh:
-            fh.write(json.dumps(entry, ensure_ascii=False) + "\n")
-        return entry
+
+        def _append_entry() -> dict:
+            prev = self._last_hash()
+            core = {
+                "ts": datetime.now(timezone.utc).isoformat(),
+                "profile": self._profile,
+                "binary": Path(binary).stem.lower() if binary else "",
+                "subcommand": subcommand[:64],
+                "outcome": outcome,
+                "detail": detail[:160],
+                "prev_hash": prev,
+            }
+            entry = {**core, "entry_hash": self._compute_hash(core)}
+            with self._path.open("a", encoding="utf-8") as fh:
+                fh.write(json.dumps(entry, ensure_ascii=False) + "\n")
+            return entry
+
+        return retry_on_permission_error(_append_entry)
 
     def verify_chain(self) -> dict:
         if not self._path.is_file():

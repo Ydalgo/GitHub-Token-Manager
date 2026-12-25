@@ -16,14 +16,63 @@ import ctypes.wintypes
 import json
 import os
 import re
+import tempfile
+import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from typing import Callable, TypeVar
 
 from github_token_manager.application.ports import SessionStore
 from github_token_manager.errors import InternalError, UsageError
 
 _CRYPTPROTECT_UI_FORBIDDEN = 0x01
 _PROFILE_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,31}$")
+_T = TypeVar("_T")
+
+
+def retry_on_permission_error(
+    operation: Callable[[], _T],
+    *,
+    attempts: int = 5,
+    base_delay: float = 0.02,
+) -> _T:
+    """Reintenta brevemente una operación de E/S ante bloqueos transitorios (`PermissionError`)."""
+    last_exc: PermissionError | None = None
+    for idx in range(max(1, attempts)):
+        try:
+            return operation()
+        except PermissionError as exc:
+            last_exc = exc
+            if idx + 1 >= attempts:
+                break
+            time.sleep(base_delay * (2 ** idx))
+    assert last_exc is not None
+    raise last_exc
+
+
+def _atomic_write_bytes(file_path: Path, payload: bytes, *, posix_mode: int | None = None) -> None:
+    """Escribe mediante archivo temporal y reemplazo atómico con reintento ante `PermissionError`."""
+    file_path.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp_name = tempfile.mkstemp(prefix=f".{file_path.name}.", suffix=".tmp", dir=str(file_path.parent))
+    tmp_path = Path(tmp_name)
+    try:
+        try:
+            with os.fdopen(fd, "wb") as fh:
+                fh.write(payload)
+                fh.flush()
+        except Exception:
+            raise
+        if os.name != "nt" and posix_mode is not None:
+            os.chmod(tmp_path, posix_mode)
+        retry_on_permission_error(lambda: os.replace(tmp_path, file_path))
+        if os.name != "nt" and posix_mode is not None:
+            os.chmod(file_path, posix_mode)
+    except Exception:
+        try:
+            tmp_path.unlink(missing_ok=True)
+        except OSError:
+            pass
+        raise
 
 
 def normalize_profile(profile: str | None) -> str:
@@ -122,21 +171,16 @@ class FileSessionStore(SessionStore):
         raw = json.dumps({"token": token, "expires_at": expires_at}, ensure_ascii=False).encode("utf-8")
         if os.name == "nt":
             payload = base64.b64encode(_dpapi_protect(raw))
-            self._file_path.write_bytes(payload)
+            _atomic_write_bytes(self._file_path, payload)
             return
 
-        fd = os.open(self._file_path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-        try:
-            os.write(fd, raw)
-        finally:
-            os.close(fd)
-        os.chmod(self._file_path, 0o600)
+        _atomic_write_bytes(self._file_path, raw, posix_mode=0o600)
 
     def load(self) -> str | None:
         if not self._file_path.is_file():
             return None
         try:
-            content = self._file_path.read_bytes()
+            content = retry_on_permission_error(self._file_path.read_bytes)
         except OSError as exc:
             raise UsageError("CONFIG_ERROR", f"No se pudo leer la sesión ({type(exc).__name__})")
         if not content:
@@ -183,7 +227,7 @@ class FileSessionStore(SessionStore):
         return decoded
 
     def clear(self) -> None:
-        self._file_path.unlink(missing_ok=True)
+        retry_on_permission_error(lambda: self._file_path.unlink(missing_ok=True))
 
 
 class FileInstallationTokenCache:
@@ -199,14 +243,9 @@ class FileInstallationTokenCache:
         self._data_dir.mkdir(parents=True, exist_ok=True)
         raw = json.dumps(entry, ensure_ascii=False).encode("utf-8")
         if os.name == "nt":
-            self._file_path.write_bytes(base64.b64encode(_dpapi_protect(raw)))
+            _atomic_write_bytes(self._file_path, base64.b64encode(_dpapi_protect(raw)))
             return
-        fd = os.open(self._file_path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-        try:
-            os.write(fd, raw)
-        finally:
-            os.close(fd)
-        os.chmod(self._file_path, 0o600)
+        _atomic_write_bytes(self._file_path, raw, posix_mode=0o600)
 
     def load_entry(self) -> dict | None:
         if not self._file_path.is_file():
@@ -225,7 +264,7 @@ class FileInstallationTokenCache:
         return data if isinstance(data, dict) else None
 
     def clear(self) -> None:
-        self._file_path.unlink(missing_ok=True)
+        retry_on_permission_error(lambda: self._file_path.unlink(missing_ok=True))
 
 
 class ProjectBindingStore:
