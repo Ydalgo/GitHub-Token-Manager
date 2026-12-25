@@ -37,7 +37,7 @@ Funciona en cualquier equipo Windows o Ubuntu recién clonado, sin rutas fijadas
    git clone https://github.com/Ydalgo/GitHub-Token-Manager.git
    cd GitHub-Token-Manager
    ```
-   *(Requiere Python 3.10+. En Windows, si no tienes Python instalado, `lanzador.cmd` descarga automáticamente Python 3.12.10 embebido verificado por SHA-256 en `runtime\python\`. Opcionalmente instala `pip install PyJWT cryptography` si usarás GitHub Apps.)*
+   *(Requiere Python 3.10+. En Windows, si no tienes Python instalado, `lanzador.cmd` descarga automáticamente Python 3.12.10 embebido verificado por SHA-256 en `runtime\python\`. Ambos lanzadores priorizan automáticamente un Python que ya tenga `PyJWT`; si no está presente, en modo interactivo muestran el comando exacto `pip install PyJWT cryptography` para habilitar GitHub Apps sin ensuciar la salida JSON de los comandos CLI.)*
 2. **Ejecuta el lanzador desde la carpeta clonada** (o haciendo doble clic en `lanzador.cmd`):
    - **Windows:**
      - `.\lanzador.cmd` → abre el asistente web de configuración (`inicio`).

@@ -78,6 +78,13 @@ if not defined PYTHON_BIN (
 )
 
 if "%SIN_ARGS%"=="1" (
+    "%PYTHON_BIN%" -c "import jwt" >nul 2>nul
+    if errorlevel 1 (
+        echo [AVISO] PyJWT no esta instalado en "%PYTHON_BIN%".
+        echo         Para usar GitHub Apps ^(RS256^), ejecuta:
+        echo           "%PYTHON_BIN%" -m pip install PyJWT cryptography
+        echo.
+    )
     "%PYTHON_BIN%" -m github_token_manager inicio
     set "RC=%ERRORLEVEL%"
     if not "%RC%"=="0" (
