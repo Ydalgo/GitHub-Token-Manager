@@ -35,3 +35,21 @@ jobs:
         env:
           PYTHONPATH: src
         run: python -m unittest discover -s tests -v
+
+  seguridad-dependencias:
+    name: Escaneo de dependencias (pip-audit)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Descargar repositorio
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Configurar Python 3.12
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: "3.12"
+
+      - name: Instalar dependencias y pip-audit
+        run: python -m pip install --upgrade pip PyJWT cryptography pip-audit
+
+      - name: Auditar vulnerabilidades conocidas
+        run: pip-audit --desc

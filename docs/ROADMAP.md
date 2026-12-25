@@ -28,7 +28,7 @@ Plan de evolución por fases del proyecto. Cada fase usa la plantilla [PLANTILLA
 - [x] Migracion documental a las zonas: documentos obligatorios del estandar (`CHECKLIST`, `GLOSARIO`, `INDICE`, `AREAS`, `SIVP`, `UNIVERSALES/`, `PROCEDIMIENTOS/`, `VERIFICACION/`, `docs/ROADMAP.md`) y arquitectura general en [UNIVERSALES/arquitectura.md](../UNIVERSALES/arquitectura.md).
 - [x] Activacion del workflow `verificar.yml` (auditoria documental bloqueante; seguridad asesora por falsos positivos del auditor sobre identificadores `token`/`secret`).
 - [ ] Ejecutar el plan de migracion postcuantica declarado en [UNIVERSALES/criptografia.md](../UNIVERSALES/criptografia.md).
-- [ ] Escaneo de dependencias y vulnerabilidades en el CI (PyJWT, `cryptography`).
+- [x] Escaneo de dependencias y vulnerabilidades en el CI (`PyJWT`, `cryptography`) mediante `pip-audit` en `ci.yml`.
 
 ### Fase 3.1 — Ciclo de vida global y ahorro de tokens (v0.3.1)
 - [x] Instalacion global no-editable (`gtm.exe`), puntero `config.json["project_root"]`, `setup`/`update`/`doctor`/`uninstall` y autoactualizacion con TTL de 24 h.
