@@ -7,6 +7,7 @@ from __future__ import annotations
 import json
 import os
 import platform as _platform
+import re
 import shutil
 import subprocess
 import sys
@@ -31,6 +32,49 @@ from github_token_manager.infrastructure.platform import (
 
 SUBPROCESS_RESYNC_ENV = "GTM_UPDATE_RESYNC_CHILD"
 DEFAULT_AUTO_UPDATE_TTL_S = 86400
+_PORCELAIN_LINE_RE = re.compile(r"^[ MADRCU?!]{2} (.+)$")
+
+
+def _parse_porcelain_files(output: str) -> list[str]:
+    files: list[str] = []
+    for raw_line in output.splitlines():
+        match = _PORCELAIN_LINE_RE.match(raw_line)
+        if match:
+            files.append(match.group(1).strip())
+    return files
+
+
+def _compact_git_status(
+    project_root: Path,
+    git_bin: str = "git",
+    runner=None,
+    dirty_files: list[str] | None = None,
+) -> dict:
+    files = dirty_files
+    branch_line: str | None = None
+    rc_st, out_st, _ = _git_output(
+        ["status", "--short", "--branch"],
+        project_root,
+        git_bin=git_bin,
+        runner=runner,
+        strip=False,
+    )
+    if rc_st == 0 and out_st:
+        lines = out_st.splitlines()
+        if lines and lines[0].startswith("## "):
+            branch_line = lines[0][3:].strip()
+            lines = lines[1:]
+        if files is None:
+            files = _parse_porcelain_files("\n".join(lines))
+    files = files or []
+    result: dict = {
+        "dirty": bool(files),
+        "dirty_count": len(files),
+        "sample_files": files[:5],
+    }
+    if branch_line:
+        result["branch"] = branch_line
+    return result
 
 
 def save_repo_root_pointer(project_root: Path, config_dir: Path | None = None) -> Path | None:
@@ -261,7 +305,13 @@ def run_uninstall(
     }
 
 
-def _git_output(args: list[str], cwd: Path, git_bin: str = "git", runner=None) -> tuple[int, str, str]:
+def _git_output(
+    args: list[str],
+    cwd: Path,
+    git_bin: str = "git",
+    runner=None,
+    strip: bool = True,
+) -> tuple[int, str, str]:
     run_fn = runner if runner is not None else subprocess.run
     try:
         proc = run_fn(
@@ -271,7 +321,8 @@ def _git_output(args: list[str], cwd: Path, git_bin: str = "git", runner=None) -
             text=True,
             timeout=30,
         )
-        return int(proc.returncode), proc.stdout.strip(), proc.stderr.strip()
+        out = proc.stdout.strip() if strip else proc.stdout.rstrip("\r\n")
+        return int(proc.returncode), out, proc.stderr.strip()
     except (OSError, subprocess.SubprocessError) as exc:
         return 1, "", str(exc)
 
@@ -365,14 +416,61 @@ def run_self_update(
                     backup_info = {"backed_up": False, "error": f"{type(exc).__name__}"}
             else:
                 backup_info = {"skipped": True, "reason": "backup_fn_no_configurada"}
-            rc_pull, out_pull, err_pull = _git_output(["pull", "--ff-only"], project_root, git_bin=git_bin, runner=runner)
-            git_info = {
-                "pulled": rc_pull == 0,
-                "output": out_pull or err_pull,
-                "error": err_pull if rc_pull != 0 else None,
-            }
-            if rc_pull == 0 and out_pull and "already up to date" not in out_pull.lower():
-                pulled_new_changes = True
+            rc_st, out_st, _ = _git_output(
+                ["status", "--porcelain"],
+                project_root,
+                git_bin=git_bin,
+                runner=runner,
+                strip=False,
+            )
+            dirty_files = _parse_porcelain_files(out_st) if rc_st == 0 else []
+            if dirty_files:
+                git_info = {
+                    "pulled": False,
+                    "skipped": True,
+                    "reason": "dirty_worktree",
+                    "output": (
+                        f"Cambios locales detectados ({len(dirty_files)} archivo(s)): "
+                        "pull omitido para no sobrescribir tu trabajo."
+                    ),
+                    "error": None,
+                    "status": {
+                        "dirty": True,
+                        "dirty_count": len(dirty_files),
+                        "sample_files": dirty_files[:5],
+                    },
+                    "consejo": (
+                        "Guarda tus cambios con 'gtm ship --all -m \"...\"' o 'git stash', "
+                        "y vuelve a ejecutar 'gtm update'."
+                    ),
+                }
+            else:
+                rc_pull, out_pull, err_pull = _git_output(["pull", "--ff-only"], project_root, git_bin=git_bin, runner=runner)
+                if rc_pull == 0:
+                    git_info = {
+                        "pulled": True,
+                        "output": out_pull or err_pull,
+                        "error": None,
+                    }
+                    if out_pull and "already up to date" not in out_pull.lower():
+                        pulled_new_changes = True
+                else:
+                    git_info = {
+                        "pulled": False,
+                        "reason": "pull_failed",
+                        "output": out_pull or err_pull,
+                        "error": err_pull or None,
+                        "status": _compact_git_status(
+                            project_root,
+                            git_bin=git_bin,
+                            runner=runner,
+                            dirty_files=dirty_files,
+                        ),
+                        "consejo": (
+                            "Revisa el estado incluido (rama, divergencia o conflicto) "
+                            "antes de reintentar 'gtm update'."
+                        ),
+                    }
     elif pull:
         git_info = {"skipped": True, "reason": "No es un repositorio Git"}
 

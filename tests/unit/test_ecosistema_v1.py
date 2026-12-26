@@ -221,6 +221,46 @@ class EcosistemaV1Test(unittest.TestCase):
         self.assertEqual(rc2, 0)
         exec_uc.execute.assert_called_once_with(["git", "push", "origin", "main"], repo_dir=None)
 
+    def test_ship_permite_db_sin_staging_y_bloquea_si_esta_staged_o_con_all(self) -> None:
+        from github_token_manager.application.ecosystem_use_cases import ShipUseCase
+        from github_token_manager.errors import UsageError
+
+        exec_uc = MagicMock()
+        exec_uc.execute.return_value = 0
+
+        def fake_git(cmd, **kwargs):
+            del cmd, kwargs
+            return SimpleNamespace(returncode=0, stdout="", stderr="")
+
+        # 1) Sin --all: .norma/project.db solo en worktree no bloquea el commit de lo que si esta staged
+        ship_unstaged = ShipUseCase(
+            exec_uc,
+            status_fn=lambda _d: "M  src/app.py\n M .norma/project.db\n",
+            branch_fn=lambda _d: "main",
+            git_runner=fake_git,
+        )
+        rc = ship_unstaged.execute(remote="origin", branch="main", commit_message="feat: test", stage_all=False)
+        self.assertEqual(rc, 0)
+        exec_uc.execute.assert_called_once()
+
+        # 2) Sin --all: .norma/project.db staged si bloquea
+        ship_staged = ShipUseCase(
+            exec_uc,
+            status_fn=lambda _d: "M  .norma/project.db\n",
+            branch_fn=lambda _d: "main",
+            git_runner=fake_git,
+        )
+        with self.assertRaises(UsageError) as ctx_staged:
+            ship_staged.execute(remote="origin", branch="main", commit_message="feat: test", stage_all=False)
+        self.assertEqual(ctx_staged.exception.code, "SECURITY_BLOCKED")
+        self.assertIn("staging", str(ctx_staged.exception).lower())
+
+        # 3) Con --all: .norma/project.db en worktree tambien bloquea (porque git add -A la incluiria)
+        with self.assertRaises(UsageError) as ctx_all:
+            ship_unstaged.execute(remote="origin", branch="main", commit_message="feat: test", stage_all=True)
+        self.assertEqual(ctx_all.exception.code, "SECURITY_BLOCKED")
+        self.assertIn("git status", str(ctx_all.exception).lower())
+
 
 if __name__ == "__main__":
     unittest.main()

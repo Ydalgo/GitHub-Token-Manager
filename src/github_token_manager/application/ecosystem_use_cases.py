@@ -163,8 +163,18 @@ class ShipUseCase:
         stage_all: bool = False,
     ) -> int | dict:
         porcelain = self._status_fn(repo_dir)
-        forbidden = find_forbidden_git_status_files(porcelain)
+        check_staged_only = bool(commit_message) and not stage_all
+        forbidden = find_forbidden_git_status_files(porcelain, staged_only=check_staged_only)
         if forbidden:
+            if check_staged_only:
+                raise UsageError(
+                    "SECURITY_BLOCKED",
+                    f"Archivos sensibles o locales en staging: {', '.join(forbidden)}",
+                    suggestion=(
+                        "Sácalos del staging con 'gtm exec -- git restore --staged <rutas>' "
+                        "o añádelos a .gitignore antes de reintentar 'gtm ship'."
+                    ),
+                )
             raise UsageError(
                 "SECURITY_BLOCKED",
                 f"Archivos sensibles o locales sin ignorar en git status: {', '.join(forbidden)}",

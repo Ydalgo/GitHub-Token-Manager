@@ -189,7 +189,7 @@ def _skill_markdown(
         "5. Antes de colaborar en un proyecto externo (commit / PR):\n"
         f"   - Ejecuta `{launcher} git contrib-check`: si `dco_detected` es `true`, usa `git commit -s`; si `cla_detected` es `true` (o `ship` se detiene por CLA), pide autorización con el formulario interactivo (`ask_question` si está disponible) para que el usuario confirme en 1 clic sin escribir un segundo prompt (nunca firmes un CLA legal en su nombre).\n"
         "6. Respaldo automático y recuperación ante errores (`gtm backup`):\n"
-        "   - Antes de comandos destructivos en `exec -- ...`, `gtm` guarda instantáneas locales *append-only* (`short` y `long`).\n"
+        "   - Antes de comandos destructivos o de sincronización (`commit`, `push`, `pull`, `merge`, `rebase`, `cherry-pick`) en `exec -- ...` y en `update`, `gtm` guarda instantáneas locales *append-only* (`short` y `long`) del *worktree* sin hacer `commit` en tu rama.\n"
         f"   - Si borras o sustituyes código por error, consulta `{launcher} backup status` / `{launcher} backup list`, inspecciona con `backup diff --snapshot <ID> --path <RUTA>` y recupera el fichero sin pedir ayuda humana con `{launcher} backup restore --snapshot <ID> --path <RUTA>`.\n"
         "7. Revocación reforzada tras terminar tarea:\n"
         f"   - Si el usuario activa modo reforzado o terminas una tarea sensible con token F2 guardado en sesión, ejecuta `{launcher} app revoke` (o usa `exec --revoke-after -- <comando>`).\n"

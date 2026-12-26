@@ -179,7 +179,7 @@ def infer_permissions_from_command(command: list[str]) -> dict[str, str]:
     return {"contents": "read"}
 
 
-def find_forbidden_git_status_files(porcelain_output: str) -> list[str]:
+def find_forbidden_git_status_files(porcelain_output: str, staged_only: bool = False) -> list[str]:
     """Detecta archivos locales o sensibles (.db, .log, .env*, .pem, .key, datos/) en `git status --porcelain`."""
     flagged: list[str] = []
     for raw_line in (porcelain_output or "").splitlines():
@@ -187,6 +187,8 @@ def find_forbidden_git_status_files(porcelain_output: str) -> list[str]:
             continue
         status_code = raw_line[:2]
         if status_code == "!!":
+            continue
+        if staged_only and status_code[0] in (" ", "?"):
             continue
         path_part = raw_line[3:].strip()
         if " -> " in path_part:

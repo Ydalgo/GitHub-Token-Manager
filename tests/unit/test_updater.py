@@ -404,6 +404,72 @@ class UpdaterAndVersionTest(unittest.TestCase):
         with patch.dict(os.environ, {"GTM_PROJECT_ROOT": str(env_repo)}, clear=False):
             self.assertEqual(resolve_project_root(config_dir=cfg_dir), env_repo.resolve())
 
+    def test_update_dirty_worktree_omite_pull_e_incluye_status_y_consejo(self) -> None:
+        (self.proj / ".git").mkdir()
+        called_cmds: list[list[str]] = []
+        backup_calls: list[str] = []
+
+        def fake_backup(repo_dir: str, reason: str) -> dict:
+            backup_calls.append(reason)
+            return {"backed_up": True, "snapshot_id": "20261226T104000Z-001"}
+
+        def fake_run(cmd, **kwargs):
+            called_cmds.append(list(cmd))
+            if "status" in cmd and "--porcelain" in cmd:
+                return SimpleNamespace(returncode=0, stdout=" M src/app.py\n?? nuevo.txt\n", stderr="")
+            if "rev-parse" in cmd:
+                return SimpleNamespace(returncode=0, stdout="abc1234\n", stderr="")
+            return SimpleNamespace(returncode=0, stdout="", stderr="")
+
+        res = run_self_update(
+            self.proj,
+            check_only=False,
+            pull=True,
+            update_path=False,
+            update_integrations=False,
+            home=self.home,
+            backup_fn=fake_backup,
+            runner=fake_run,
+        )
+        self.assertEqual(backup_calls, ["gtm-update-pre-pull"])
+        self.assertFalse(any("pull" in cmd for cmd in called_cmds))
+        git_pull = res["git_pull"]
+        self.assertFalse(git_pull["pulled"])
+        self.assertTrue(git_pull["skipped"])
+        self.assertEqual(git_pull["reason"], "dirty_worktree")
+        self.assertEqual(git_pull["status"]["dirty"], True)
+        self.assertEqual(git_pull["status"]["dirty_count"], 2)
+        self.assertEqual(git_pull["status"]["sample_files"], ["src/app.py", "nuevo.txt"])
+        self.assertIn("consejo", git_pull)
+
+    def test_update_pull_failed_incluye_status_compacto_y_consejo(self) -> None:
+        (self.proj / ".git").mkdir()
+
+        def fake_run(cmd, **kwargs):
+            if "status" in cmd and "--porcelain" in cmd:
+                return SimpleNamespace(returncode=0, stdout="", stderr="")
+            if "pull" in cmd:
+                return SimpleNamespace(returncode=1, stdout="", stderr="fatal: Not possible to fast-forward, aborting.")
+            if "status" in cmd and "--branch" in cmd:
+                return SimpleNamespace(returncode=0, stdout="## main...origin/main [ahead 1, behind 2]\n", stderr="")
+            return SimpleNamespace(returncode=0, stdout="abc1234\n", stderr="")
+
+        res = run_self_update(
+            self.proj,
+            check_only=False,
+            pull=True,
+            update_path=False,
+            update_integrations=False,
+            home=self.home,
+            runner=fake_run,
+        )
+        git_pull = res["git_pull"]
+        self.assertFalse(git_pull["pulled"])
+        self.assertEqual(git_pull["reason"], "pull_failed")
+        self.assertEqual(git_pull["status"]["branch"], "main...origin/main [ahead 1, behind 2]")
+        self.assertFalse(git_pull["status"]["dirty"])
+        self.assertIn("consejo", git_pull)
+
 
 if __name__ == "__main__":
     unittest.main()
