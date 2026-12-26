@@ -1,6 +1,6 @@
 # SPDX-FileCopyrightText: 2026 Ydalgo
 # SPDX-License-Identifier: AGPL-3.0-or-later OR EUPL-1.2
-"""Pruebas unitarias de cumplimiento de ECOSISTEMA_V1 en gtm (0.3.3)."""
+"""Pruebas unitarias de cumplimiento de ECOSISTEMA_V1 en gtm (0.3.4)."""
 
 from __future__ import annotations
 
@@ -21,7 +21,7 @@ from github_token_manager.presentation.cli import run
 
 class EcosistemaV1Test(unittest.TestCase):
     def test_version_es_0_3_3_y_registro_ecosistema_tiene_tres_pilares(self) -> None:
-        self.assertEqual(__version__, "0.3.3")
+        self.assertEqual(__version__, "0.3.4")
         for slug in ("gt", "gtm", "norma"):
             self.assertIn(slug, dependencias.REPOS_ECOSISTEMA)
             self.assertTrue(dependencias.REPOS_ECOSISTEMA[slug]["repo_url"].startswith("https://"))
@@ -260,6 +260,110 @@ class EcosistemaV1Test(unittest.TestCase):
             ship_unstaged.execute(remote="origin", branch="main", commit_message="feat: test", stage_all=True)
         self.assertEqual(ctx_all.exception.code, "SECURITY_BLOCKED")
         self.assertIn("git status", str(ctx_all.exception).lower())
+        self.assertIn("--skip-forbidden", ctx_all.exception.suggestion or "")
+
+    def test_ship_skip_forbidden_exclude_y_add_en_una_llamada(self) -> None:
+        from github_token_manager.application.ecosystem_use_cases import ShipUseCase
+
+        porcelain = " M NORMA/.norma/project.db\n M NORMA/norma/cli.py\n?? UNIVERSALES/versionado.md\n"
+        git_calls: list[list[str]] = []
+
+        def fake_git(cmd, **kwargs):
+            del kwargs
+            git_calls.append(list(cmd))
+            return SimpleNamespace(returncode=0, stdout="", stderr="")
+
+        exec_uc = MagicMock()
+        exec_uc.execute.return_value = 0
+        ship = ShipUseCase(
+            exec_uc,
+            status_fn=lambda _d: porcelain,
+            branch_fn=lambda _d: "main",
+            contrib_checker=lambda _d: {"dco_detected": True, "cla_detected": False},
+            git_runner=fake_git,
+        )
+
+        # 1) --all --skip-forbidden omite la .db y hace add solo de rutas seguras + commit -s + push
+        rc = ship.execute(
+            remote="origin",
+            branch="main",
+            commit_message="feat: 1-call",
+            stage_all=True,
+            skip_forbidden=True,
+        )
+        self.assertEqual(rc, 0)
+        add_cmd = next(c for c in git_calls if c[1] == "add")
+        self.assertIn("NORMA/norma/cli.py", add_cmd)
+        self.assertIn("UNIVERSALES/versionado.md", add_cmd)
+        self.assertNotIn("NORMA/.norma/project.db", add_cmd)
+        commit_cmd = next(c for c in git_calls if c[1] == "commit")
+        self.assertIn("-s", commit_cmd)
+
+        # 2) --all --exclude permite excluir manualmente la .db sin bloquear
+        git_calls.clear()
+        exec_uc.reset_mock()
+        rc2 = ship.execute(
+            remote="origin",
+            branch="main",
+            commit_message="feat: exclude",
+            stage_all=True,
+            excludes=["NORMA/.norma/project.db"],
+        )
+        self.assertEqual(rc2, 0)
+        add_cmd2 = next(c for c in git_calls if c[1] == "add")
+        self.assertNotIn("NORMA/.norma/project.db", add_cmd2)
+        self.assertIn("NORMA/norma/cli.py", add_cmd2)
+
+        # 3) --add permite hacer staging de rutas explicitas dentro de gtm ship
+        git_calls.clear()
+        exec_uc.reset_mock()
+        rc3 = ship.execute(
+            remote="origin",
+            branch="main",
+            commit_message="feat: add",
+            add_paths=["NORMA/norma/cli.py"],
+        )
+        self.assertEqual(rc3, 0)
+        add_cmd3 = next(c for c in git_calls if c[1] == "add")
+        self.assertEqual(add_cmd3, ["git", "add", "--", "NORMA/norma/cli.py"])
+
+        # 4) Sin staged ni --all ni --add falla rapido con sugerencia de 1 llamada
+        with self.assertRaises(UsageError) as ctx_empty:
+            ship.execute(remote="origin", branch="main", commit_message="feat: vacio")
+        self.assertEqual(ctx_empty.exception.code, "CONFIG_ERROR")
+        self.assertIn("--all --skip-forbidden", ctx_empty.exception.suggestion or "")
+
+    def test_cli_ship_reenvia_add_exclude_y_skip_forbidden(self) -> None:
+        out = io.StringIO()
+        err = io.StringIO()
+        ship_uc = MagicMock()
+        ship_uc.execute.return_value = 0
+        code = run(
+            [
+                "ship",
+                "--all",
+                "--skip-forbidden",
+                "--add",
+                "a.py",
+                "-x",
+                "*.db",
+                "-m",
+                "feat: ok",
+            ],
+            deps={"ship_use_case": ship_uc, "stdout": out, "stderr": err},
+        )
+        self.assertEqual(code, 0)
+        ship_uc.execute.assert_called_once_with(
+            remote="origin",
+            branch=None,
+            repo_dir=None,
+            check_only=False,
+            commit_message="feat: ok",
+            stage_all=True,
+            add_paths=["a.py"],
+            excludes=["*.db"],
+            skip_forbidden=True,
+        )
 
     def test_permission_error_emite_sugerencia_de_sandbox(self) -> None:
         import io
@@ -281,6 +385,91 @@ class EcosistemaV1Test(unittest.TestCase):
         self.assertFalse(payload["ok"])
         self.assertEqual(payload["error"]["code"], "INTERNAL_ERROR")
         self.assertIn("sandbox", payload["error"]["sugerencia"].lower())
+
+    def test_detect_outgoing_workflow_sin_rama_usa_upstream_y_fallback_head(self) -> None:
+        from github_token_manager.application.use_cases import ExecWithSessionUseCase, detect_outgoing_workflow_changes
+
+        seen_cmds: list[list[str]] = []
+
+        def fake_git_upstream(cmd, **kwargs):
+            del kwargs
+            seen_cmds.append(list(cmd))
+            if "@{u}..HEAD" in cmd:
+                return SimpleNamespace(
+                    returncode=0,
+                    stdout=".github/workflows/verificar.yml\nsrc/app.py\n",
+                    stderr="",
+                )
+            return SimpleNamespace(returncode=0, stdout="src/app.py\n", stderr="")
+
+        self.assertTrue(
+            ExecWithSessionUseCase._outgoing_push_touches_workflows(
+                ["git", "push"], repo_dir=None, runner=fake_git_upstream
+            )
+        )
+        self.assertIn("@{u}..HEAD", seen_cmds[0])
+
+        # Refspec local:remota -> usa destino remoto
+        seen_cmds.clear()
+
+        def fake_git_refspec(cmd, **kwargs):
+            del kwargs
+            seen_cmds.append(list(cmd))
+            if "origin/main..HEAD" in cmd:
+                return SimpleNamespace(returncode=0, stdout=".github/workflows/ci.yml\n", stderr="")
+            return SimpleNamespace(returncode=0, stdout="", stderr="")
+
+        self.assertTrue(
+            ExecWithSessionUseCase._outgoing_push_touches_workflows(
+                ["git", "push", "origin", "HEAD:main"], repo_dir=None, runner=fake_git_refspec
+            )
+        )
+        self.assertIn("origin/main..HEAD", seen_cmds[0])
+
+        # Sin upstream -> fallback a HEAD
+        seen_cmds.clear()
+
+        def fake_git_no_upstream(cmd, **kwargs):
+            del kwargs
+            seen_cmds.append(list(cmd))
+            if "@{u}..HEAD" in cmd:
+                return SimpleNamespace(returncode=128, stdout="", stderr="no upstream configured")
+            return SimpleNamespace(returncode=0, stdout=".github/workflows/ci.yml\n", stderr="")
+
+        self.assertTrue(detect_outgoing_workflow_changes("git", "origin", None, None, fake_git_no_upstream))
+        self.assertEqual(len(seen_cmds), 2)
+        self.assertIn("HEAD", seen_cmds[1])
+
+    def test_exec_retry_preserva_workflows_write(self) -> None:
+        from github_token_manager.application.use_cases import ExecWithSessionUseCase
+
+        session_store = MagicMock()
+        session_store.load.return_value = "tok-cache"
+        auto_app = MagicMock()
+        auto_app.is_app_configured.return_value = True
+        auto_app.is_cached_session_sufficient.return_value = True
+        auto_app.uses_ssh_remote.return_value = False
+        auto_app.issue_ephemeral_token.return_value = ("tok-eph", {})
+
+        calls = {"push": 0}
+
+        def fake_runner(cmd, **kwargs):
+            del kwargs
+            if cmd == ["git", "diff", "--name-only", "@{u}..HEAD"]:
+                return SimpleNamespace(returncode=0, stdout=".github/workflows/verificar.yml\n", stderr="")
+            if cmd == ["git", "push"]:
+                calls["push"] += 1
+                return SimpleNamespace(returncode=1 if calls["push"] == 1 else 0, stdout="", stderr="")
+            return SimpleNamespace(returncode=0, stdout="", stderr="")
+
+        uc = ExecWithSessionUseCase(session_store=session_store, auto_app_use_case=auto_app)
+        rc = uc.execute(["git", "push"], runner=fake_runner)
+        self.assertEqual(rc, 0)
+        auto_app.issue_ephemeral_token.assert_called_once_with(
+            ["git", "push"],
+            repo_dir=None,
+            permissions={"contents": "write", "workflows": "write"},
+        )
 
 
 if __name__ == "__main__":

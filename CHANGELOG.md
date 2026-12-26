@@ -10,6 +10,20 @@ Mientras el proyecto no tenga una primera versión funcional, los cambios corres
 
 ---
 
+## [0.3.4] — 2026-12-26
+
+### Corregido
+
+- **Detección de `.github/workflows/` en `gtm exec -- git push` y `gtm ship`**: nuevo helper compartido `detect_outgoing_workflow_changes()` en `use_cases.py` (reutilizado por `ecosystem_use_cases.py`) que inspecciona `@{u}..HEAD` cuando no se indica rama, usa el destino remoto en refspecs `local:remota` y solo cae a `HEAD` si no hay upstream. Corregido también el reintento automático de `ExecWithSessionUseCase.execute` para preservar `effective_perms` (`workflows: write`), con aviso de 1 línea en `stderr` únicamente si falla un push que ya solicitó `workflows: write`.
+
+### Añadido
+
+- **`gtm ship`**: nuevos flags `--add`/`--file`, `-x`/`--exclude` y `--skip-forbidden` para controlar el staging selectivo y omitir archivos locales/sensibles con `--all`.
+- **`gtm status`**: `get_git_summary()` incluye listas compactas `staged`, `modified`, `untracked`, `forbidden` y `files_truncated` (máximo 50 elementos por categoría).
+- **Documentación del plugin**: `SKILL.md` indica explícitamente la detección automática de `.github/workflows/` en `@{u}..HEAD`.
+
+---
+
 ## [0.3.3] — 2026-12-26
 
 ### Corregido

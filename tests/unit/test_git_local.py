@@ -165,6 +165,33 @@ class LocalGitTest(unittest.TestCase):
         self.assertTrue(policy_real["cla_detected"])
         self.assertEqual(policy_real["cla_source"], "CONTRIBUTING.md:2")
 
+    def test_git_summary_incluye_archivos_y_prohibidos(self) -> None:
+        from github_token_manager.infrastructure.git_local import get_git_summary
+
+        repo = self.dir / "summary_repo"
+        repo.mkdir()
+        init = subprocess.run(["git", "init"], cwd=str(repo), capture_output=True, text=True)
+        if init.returncode != 0:
+            self.skipTest("git no disponible en este entorno")
+        subprocess.run(["git", "config", "user.name", "Ada"], cwd=str(repo), capture_output=True)
+        subprocess.run(["git", "config", "user.email", "ada@example.org"], cwd=str(repo), capture_output=True)
+        (repo / "app.py").write_text("x = 1\n", encoding="utf-8")
+        subprocess.run(["git", "add", "app.py"], cwd=str(repo), capture_output=True)
+        subprocess.run(["git", "commit", "-m", "init"], cwd=str(repo), capture_output=True)
+        (repo / "app.py").write_text("x = 2\n", encoding="utf-8")
+        (repo / "staged.py").write_text("y = 1\n", encoding="utf-8")
+        subprocess.run(["git", "add", "staged.py"], cwd=str(repo), capture_output=True)
+        (repo / "new.py").write_text("z = 1\n", encoding="utf-8")
+        (repo / "local.db").write_text("sqlite", encoding="utf-8")
+
+        summary = get_git_summary(repo_dir=str(repo))
+        self.assertEqual(summary["staged"], ["staged.py"])
+        self.assertEqual(summary["modified"], ["app.py"])
+        self.assertIn("new.py", summary["untracked"])
+        self.assertIn("local.db", summary["untracked"])
+        self.assertEqual(summary["forbidden"], ["local.db"])
+        self.assertFalse(summary["files_truncated"])
+
 
 if __name__ == "__main__":
     unittest.main()

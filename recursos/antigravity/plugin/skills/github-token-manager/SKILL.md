@@ -13,7 +13,7 @@ Cuando necesites ejecutar `git push`, `git pull`, `git fetch`, `git clone` o `gh
    - **Windows PowerShell (`pwsh`) con ruta absoluta:** `& "<GTM_DIR>\lanzador.cmd" exec -- <comando>`
    - **Windows CMD con ruta absoluta:** `"<GTM_DIR>\lanzador.cmd" exec -- <comando>`
    - **Ubuntu/Linux:** `"<GTM_DIR>/herramientas/ubuntu/lanzador.sh" exec -- <comando>`
-   - Si hay GitHub App configurada y no hay sesión activa, `exec` deduce automáticamente el repositorio desde `origin`, busca la instalación coincidente, infiere el permiso mínimo (`contents=read` para `pull`/`fetch`/`clone`, `contents=write` para `push`, `contents=write,pull_requests=write` para `gh pr create`), genera un token efímero en memoria y lo revoca automáticamente al terminar.
+   - Si hay GitHub App configurada y no hay sesión activa, `exec` deduce automáticamente el repositorio desde `origin`, busca la instalación coincidente, infiere el permiso mínimo (`contents=read` para `pull`/`fetch`/`clone`, `contents=write` para `push`, `contents=write,workflows=write` si algún commit pendiente en `@{u}..HEAD` toca `.github/workflows/`, `contents=write,pull_requests=write` para `gh pr create`), genera un token efímero en memoria y lo revoca automáticamente al terminar.
 3. Si devuelve `CONFIG_ERROR` (sin GitHub App ni sesión) o `403` (faltan permisos):
    - Si hay GitHub App configurada, usa `gtm exec --auto-app --write -- <comando>` (o `--pr` / `--read`), o bien `gtm app token --write --save-session` (deduce `--repo` e `--installation-id` del repo actual).
    - Si no hay GitHub App configurada, ejecuta directamente `gtm start` (o `& "<GTM_DIR>\lanzador.cmd" start`) sin pedir al usuario que configure nada y muéstrale únicamente la URL y el código de 8 caracteres para autorizar en el navegador.

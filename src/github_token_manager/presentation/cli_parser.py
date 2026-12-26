@@ -198,7 +198,10 @@ def build_parser() -> argparse.ArgumentParser:
     p_ship.add_argument("branch", nargs="?", default=None, help="Rama destino (por defecto: rama actual)")
     p_ship.add_argument("--dir", help="Directorio del repositorio (por defecto: actual)")
     p_ship.add_argument("-m", "--message", help="Mensaje de commit (detecta DCO/CLA y hace backup dual antes)")
-    p_ship.add_argument("--all", dest="stage_all", action="store_true", help="Ejecuta git add -A antes del commit")
+    p_ship.add_argument("--all", dest="stage_all", action="store_true", help="Ejecuta git add de los cambios seguros antes del commit")
+    p_ship.add_argument("--add", "--file", dest="add_paths", action="append", default=[], help="Ruta o patron a incluir en staging (repetible)")
+    p_ship.add_argument("-x", "--exclude", dest="excludes", action="append", default=[], help="Ruta o patron a excluir del staging (repetible)")
+    p_ship.add_argument("--skip-forbidden", dest="skip_forbidden", action="store_true", help="Con --all, omite archivos locales/sensibles en lugar de bloquear")
     p_ship.add_argument("--check-only", action="store_true", help="Solo valida git status sin hacer push")
     p_ship.set_defaults(func=_h._run_ship)
 

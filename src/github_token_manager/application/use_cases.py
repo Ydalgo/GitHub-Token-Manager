@@ -11,6 +11,7 @@ from __future__ import annotations
 import base64
 import os
 import subprocess
+import sys
 import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -42,6 +43,43 @@ from github_token_manager.domain.github_command import (
     parse_github_repo_slug,
 )
 from github_token_manager.errors import AuthError, UsageError
+
+
+def detect_outgoing_workflow_changes(
+    git_bin: str,
+    remote: str,
+    branch: str | None,
+    repo_dir: str | None,
+    runner,
+) -> bool:
+    """Detecta si los commits pendientes por subir modifican ``.github/workflows/``.
+
+    Prioridad de rangos:
+    1. Si se indica rama (o refspec), ``<remote>/<rama>..HEAD``.
+    2. Si no se indica rama (``git push`` sin argumentos), ``@{u}..HEAD``
+       para inspeccionar todos los commits pendientes, no solo ``HEAD``.
+    3. Respaldo final: ``git show --name-only --pretty=format: HEAD``.
+    """
+    candidates: list[list[str]] = []
+    if branch:
+        candidates.append([git_bin, "diff", "--name-only", f"{remote}/{branch}..HEAD"])
+    else:
+        candidates.append([git_bin, "diff", "--name-only", "@{u}..HEAD"])
+    candidates.append([git_bin, "show", "--name-only", "--pretty=format:", "HEAD"])
+
+    for diff_cmd in candidates:
+        try:
+            proc = runner(diff_cmd, cwd=repo_dir, capture_output=True, text=True, timeout=15)
+        except (OSError, subprocess.SubprocessError, TypeError):
+            return False
+        if int(proc.returncode) != 0:
+            continue
+        for line in (proc.stdout or "").splitlines():
+            norm = line.strip().replace("\\", "/").lower()
+            if norm.startswith(".github/workflows/"):
+                return True
+        return False
+    return False
 
 
 class PlatformInfoUseCase:
@@ -437,32 +475,9 @@ class ExecWithSessionUseCase:
         remote = pos[1] if len(pos) >= 2 else "origin"
         branch = pos[2] if len(pos) >= 3 else None
         if branch and ":" in branch:
-            branch = branch.split(":", 1)[0]
-        git_bin = command[0]
-        diff_cmd = (
-            [git_bin, "diff", "--name-only", f"{remote}/{branch}..HEAD"]
-            if branch
-            else [git_bin, "show", "--name-only", "--pretty=format:", "HEAD"]
-        )
-        try:
-            proc = runner(diff_cmd, cwd=repo_dir, capture_output=True, text=True, timeout=15)
-            if int(proc.returncode) != 0:
-                proc = runner(
-                    [git_bin, "show", "--name-only", "--pretty=format:", "HEAD"],
-                    cwd=repo_dir,
-                    capture_output=True,
-                    text=True,
-                    timeout=15,
-                )
-            if int(proc.returncode) != 0:
-                return False
-            for line in (proc.stdout or "").splitlines():
-                norm = line.strip().replace("\\", "/").lower()
-                if norm.startswith(".github/workflows/"):
-                    return True
-        except (OSError, subprocess.SubprocessError, TypeError):
-            return False
-        return False
+            src, dst = branch.split(":", 1)
+            branch = dst or src
+        return detect_outgoing_workflow_changes(command[0], remote, branch, repo_dir, runner)
 
     def execute(
         self,
@@ -594,13 +609,24 @@ class ExecWithSessionUseCase:
                     ephemeral_token, _ = self._auto_app_use_case.issue_ephemeral_token(
                         command,
                         repo_dir=repo_dir,
-                        permissions=permissions,
+                        permissions=effective_perms,
                     )
                 except UsageError:
                     ephemeral_token = None
                 if ephemeral_token is not None:
                     retry_env = self.build_env(base, ephemeral_token, is_git=is_git, rewrite_ssh=rewrite_ssh)
                     completed = runner(command, env=retry_env)
+            if (
+                int(completed.returncode) != 0
+                and is_git
+                and any(arg.lower() == "push" for arg in command[1:])
+                and effective_perms is not None
+                and effective_perms.get("workflows") == "write"
+            ):
+                sys.stderr.write(
+                    "[gtm] Siguiente paso si GitHub rechazó por 'workflows': verifica el permiso "
+                    "'Workflows: Read and write' en la GitHub App y su instalación en este repo.\n"
+                )
             if self._audit_log is not None:
                 self._audit_log.record(command[0], sub, f"rc_{completed.returncode}")
             return int(completed.returncode)

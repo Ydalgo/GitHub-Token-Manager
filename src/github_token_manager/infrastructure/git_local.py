@@ -430,6 +430,8 @@ def get_git_current_branch(repo_dir: str | None = None, git_bin: str = "git") ->
 
 def get_git_summary(repo_dir: str | None = None, remote: str = "origin", git_bin: str = "git") -> dict:
     """Devuelve un resumen compacto en una sola llamada para ahorrar tokens en agentes."""
+    from github_token_manager.domain.github_command import find_forbidden_git_status_files
+
     cwd = str(Path(repo_dir).resolve()) if repo_dir else os.getcwd()
     branch = get_git_current_branch(repo_dir=cwd, git_bin=git_bin)
     remote_url = get_git_remote_url(repo_dir=cwd, remote=remote, git_bin=git_bin)
@@ -437,16 +439,32 @@ def get_git_summary(repo_dir: str | None = None, remote: str = "origin", git_bin
     staged = 0
     ahead = 0
     behind = 0
+    staged_files: list[str] = []
+    modified_files: list[str] = []
+    untracked_files: list[str] = []
+    porcelain = ""
     try:
         st_proc = _run_git(["status", "--porcelain=v1"], cwd=cwd, git_bin=git_bin, timeout=10)
         if st_proc.returncode == 0:
-            for line in st_proc.stdout.splitlines():
-                if len(line) < 2:
+            porcelain = st_proc.stdout
+            for line in porcelain.splitlines():
+                if len(line) < 4:
                     continue
-                if line[0] not in (" ", "?"):
-                    staged += 1
-                if line[1] != " " or line[:2] == "??":
+                code = line[:2]
+                path_part = line[3:].strip()
+                if " -> " in path_part:
+                    path_part = path_part.split(" -> ", 1)[1].strip()
+                path_part = path_part.strip('"').replace("\\", "/")
+                if code == "??":
                     dirty += 1
+                    untracked_files.append(path_part)
+                    continue
+                if code[0] != " ":
+                    staged += 1
+                    staged_files.append(path_part)
+                if code[1] != " ":
+                    dirty += 1
+                    modified_files.append(path_part)
         ab_proc = _run_git(["rev-list", "--left-right", "--count", "HEAD...@{u}"], cwd=cwd, git_bin=git_bin, timeout=5)
         if ab_proc.returncode == 0:
             parts = ab_proc.stdout.strip().split()
@@ -455,6 +473,14 @@ def get_git_summary(repo_dir: str | None = None, remote: str = "origin", git_bin
                 behind = int(parts[1])
     except (OSError, subprocess.SubprocessError):
         pass
+    forbidden_files = find_forbidden_git_status_files(porcelain, staged_only=False) if porcelain else []
+    max_items = 50
+    files_truncated = (
+        len(staged_files) > max_items
+        or len(modified_files) > max_items
+        or len(untracked_files) > max_items
+        or len(forbidden_files) > max_items
+    )
     contrib = check_contribution_policy(repo_dir=cwd, git_bin=git_bin)
     return {
         "branch": branch,
@@ -465,4 +491,9 @@ def get_git_summary(repo_dir: str | None = None, remote: str = "origin", git_bin
         "behind": behind,
         "dco": contrib["dco_detected"],
         "cla": contrib["cla_detected"],
+        "staged": staged_files[:max_items],
+        "modified": modified_files[:max_items],
+        "untracked": untracked_files[:max_items],
+        "forbidden": forbidden_files[:max_items],
+        "files_truncated": files_truncated,
     }

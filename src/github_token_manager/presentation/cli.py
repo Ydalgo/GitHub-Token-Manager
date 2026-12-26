@@ -197,6 +197,9 @@ def _run_ship(args: argparse.Namespace, deps: dict) -> int:
         check_only=bool(getattr(args, "check_only", False)),
         commit_message=getattr(args, "message", None),
         stage_all=bool(getattr(args, "stage_all", False)),
+        add_paths=list(getattr(args, "add_paths", None) or []),
+        excludes=list(getattr(args, "excludes", None) or []),
+        skip_forbidden=bool(getattr(args, "skip_forbidden", False)),
     )
     if isinstance(res, dict):
         return _emit_json(res)
