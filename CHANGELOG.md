@@ -10,6 +10,14 @@ Mientras el proyecto no tenga una primera versión funcional, los cambios corres
 
 ---
 
+## [0.3.3] — 2026-12-26
+
+### Corregido
+
+- **`cli.py` y `errors.py`**: captura explícita de `PermissionError` en `run()` (sin exponer rutas ni secretos) con `sugerencia` accionable para entornos sandbox (`~/.config`, `~/.gemini`, `AppData`), indicando reintentar fuera del sandbox o usar `git` local nativo si solo es lectura. `InternalError` ahora admite `suggestion` opcional.
+
+---
+
 ## [0.3.2] — 2026-12-26
 
 ### Corregido

@@ -50,8 +50,8 @@ class UsageError(AppError):
 class InternalError(AppError):
     """Error interno no clasificado."""
 
-    def __init__(self, message: str) -> None:
-        super().__init__("INTERNAL_ERROR", message, EXIT_INTERNAL)
+    def __init__(self, message: str, suggestion: str | None = None) -> None:
+        super().__init__("INTERNAL_ERROR", message, EXIT_INTERNAL, suggestion=suggestion)
 
 
 class AuthError(AppError):

@@ -1,6 +1,6 @@
 # SPDX-FileCopyrightText: 2026 Ydalgo
 # SPDX-License-Identifier: AGPL-3.0-or-later OR EUPL-1.2
-"""Pruebas unitarias de cumplimiento de ECOSISTEMA_V1 en gtm (0.3.2)."""
+"""Pruebas unitarias de cumplimiento de ECOSISTEMA_V1 en gtm (0.3.3)."""
 
 from __future__ import annotations
 
@@ -20,8 +20,8 @@ from github_token_manager.presentation.cli import run
 
 
 class EcosistemaV1Test(unittest.TestCase):
-    def test_version_es_0_3_2_y_registro_ecosistema_tiene_tres_pilares(self) -> None:
-        self.assertEqual(__version__, "0.3.2")
+    def test_version_es_0_3_3_y_registro_ecosistema_tiene_tres_pilares(self) -> None:
+        self.assertEqual(__version__, "0.3.3")
         for slug in ("gt", "gtm", "norma"):
             self.assertIn(slug, dependencias.REPOS_ECOSISTEMA)
             self.assertTrue(dependencias.REPOS_ECOSISTEMA[slug]["repo_url"].startswith("https://"))
@@ -260,6 +260,27 @@ class EcosistemaV1Test(unittest.TestCase):
             ship_unstaged.execute(remote="origin", branch="main", commit_message="feat: test", stage_all=True)
         self.assertEqual(ctx_all.exception.code, "SECURITY_BLOCKED")
         self.assertIn("git status", str(ctx_all.exception).lower())
+
+    def test_permission_error_emite_sugerencia_de_sandbox(self) -> None:
+        import io
+        import json
+        from github_token_manager.presentation.cli import run
+
+        out = io.StringIO()
+        err = io.StringIO()
+
+        def boom():
+            raise PermissionError("blocked")
+
+        code = run(
+            ["--compact", "--errors-to-stdout", "version"],
+            deps={"self_update_use_case": SimpleNamespace(version_status=boom), "stdout": out, "stderr": err},
+        )
+        self.assertNotEqual(code, 0)
+        payload = json.loads(out.getvalue().strip())
+        self.assertFalse(payload["ok"])
+        self.assertEqual(payload["error"]["code"], "INTERNAL_ERROR")
+        self.assertIn("sandbox", payload["error"]["sugerencia"].lower())
 
 
 if __name__ == "__main__":

@@ -761,6 +761,17 @@ def run(argv: list[str] | None = None, deps: dict | None = None) -> int:
     except AppError as exc:
         rc = _emit_error(exc)
         return rc
+    except PermissionError:
+        rc = _emit_error(
+            InternalError(
+                "Permiso denegado al acceder a rutas del usuario o del repositorio",
+                suggestion=(
+                    "Habitual dentro de un sandbox al leer ~/.config, ~/.gemini o AppData. "
+                    "Reintenta fuera del sandbox o usa git local nativo si solo es lectura."
+                ),
+            )
+        )
+        return rc
     except Exception as exc:  # pragma: no cover
         # No exponer detalles internos ni secretos.
         rc = _emit_error(InternalError(f"Error interno: {type(exc).__name__}"))

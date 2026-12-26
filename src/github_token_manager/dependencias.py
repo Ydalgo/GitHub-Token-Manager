@@ -29,7 +29,7 @@ from typing import Any
 # ---------------------------------------------------------------------------
 APP_NAME: str = "GitHub Token Manager"
 APP_DIR_NAME: str = "github-token-manager"
-APP_VERSION: str = "0.3.2"
+APP_VERSION: str = "0.3.3"
 USER_AGENT: str = f"{APP_DIR_NAME}/{APP_VERSION}"
 
 # ---------------------------------------------------------------------------
