@@ -1,6 +1,6 @@
 # SPDX-FileCopyrightText: 2026 Ydalgo
 # SPDX-License-Identifier: AGPL-3.0-or-later OR EUPL-1.2
-"""Pruebas unitarias de cumplimiento de ECOSISTEMA_V1 en gtm (0.3.1)."""
+"""Pruebas unitarias de cumplimiento de ECOSISTEMA_V1 en gtm (0.3.2)."""
 
 from __future__ import annotations
 
@@ -20,8 +20,8 @@ from github_token_manager.presentation.cli import run
 
 
 class EcosistemaV1Test(unittest.TestCase):
-    def test_version_es_0_3_1_y_registro_ecosistema_tiene_tres_pilares(self) -> None:
-        self.assertEqual(__version__, "0.3.1")
+    def test_version_es_0_3_2_y_registro_ecosistema_tiene_tres_pilares(self) -> None:
+        self.assertEqual(__version__, "0.3.2")
         for slug in ("gt", "gtm", "norma"):
             self.assertIn(slug, dependencias.REPOS_ECOSISTEMA)
             self.assertTrue(dependencias.REPOS_ECOSISTEMA[slug]["repo_url"].startswith("https://"))

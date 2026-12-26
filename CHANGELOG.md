@@ -10,6 +10,19 @@ Mientras el proyecto no tenga una primera versión funcional, los cambios corres
 
 ---
 
+## [0.3.2] — 2026-12-26
+
+### Corregido
+
+- **`gtm ship` (`ShipUseCase`) y `find_forbidden_git_status_files()`**: cuando se usa `gtm ship -m "..."` (sin `--all`), el bloqueo `SECURITY_BLOCKED` ahora solo inspecciona archivos en **staging** (`staged_only=True`), en coherencia con la propia sugerencia del error. Con `--all`, `--check-only` o sin `-m` sigue validando todo `git status`.
+- **`gtm update` (`run_self_update`)**: detección estructurada de *dirty worktree* (`status --porcelain` con `strip=False`) antes de `git pull --ff-only`, manteniendo el respaldo local automático y devolviendo anomalía (`dirty_worktree` / `pull_failed`), `status` compacto y `consejo` accionable sin exigir un `git status` adicional.
+
+### Documentación
+
+- Plantilla `SKILL.md` (`agent_integrator.py`): aclarado en una línea que `exec -- ...` y `update` crean instantáneas *append-only* del *worktree* antes de comandos destructivos o de sincronización (`commit`, `push`, `pull`, `merge`, `rebase`, `cherry-pick`) sin hacer `commit` en la rama.
+
+---
+
 ## [0.3.1] — 2026-12-25
 
 ### Añadido
