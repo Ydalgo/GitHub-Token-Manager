@@ -22,7 +22,9 @@ PERMISSION_PRESETS: dict[str, dict[str, str]] = {
 
 _GIT_READ_SUBCOMMANDS = frozenset({"pull", "fetch", "clone", "ls-remote", "archive"})
 _GIT_WRITE_SUBCOMMANDS = frozenset({"push"})
+_GIT_REMOTE_SUBCOMMANDS = _GIT_READ_SUBCOMMANDS | _GIT_WRITE_SUBCOMMANDS | frozenset({"submodule"})
 _GIT_FLAGS_WITH_VALUE = frozenset({"-C", "-c", "--git-dir", "--work-tree", "--namespace", "--exec-path"})
+_OWNER_RE = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?$")
 
 _GH_PR_WRITE_ACTIONS = frozenset({"create", "merge", "edit", "close", "reopen", "ready", "comment", "review"})
 _GH_PR_READ_ACTIONS = frozenset({"list", "view", "status", "diff", "checks"})
@@ -131,6 +133,34 @@ def infer_repo_from_command(command: list[str]) -> tuple[str, str] | None:
             if arg.startswith("-R") and len(arg) > 2:
                 return parse_github_repo_slug(arg[2:])
             idx += 1
+    return None
+
+
+def requires_github_token(command: list[str]) -> bool:
+    """Indica si `command` necesita credenciales de GitHub para ejecutarse."""
+    if not command:
+        return False
+    binary = _binary_stem(command[0])
+    if binary == "git":
+        sub, _ = _git_subcommand_and_rest(command[1:])
+        if not sub:
+            return False
+        return sub in _GIT_REMOTE_SUBCOMMANDS
+    return True
+
+
+def infer_owner_from_command(command: list[str]) -> str | None:
+    """Infiere el propietario/organización de GitHub desde comandos `gh` a nivel de cuenta."""
+    parsed_repo = infer_repo_from_command(command)
+    if parsed_repo is not None:
+        return parsed_repo[0]
+    if not command or _binary_stem(command[0]) != "gh":
+        return None
+    pos = [a for a in command[1:] if not a.startswith("-")]
+    if len(pos) >= 3 and pos[0].lower() == "repo" and pos[1].lower() == "list":
+        candidate = pos[2].strip()
+        if _OWNER_RE.match(candidate):
+            return candidate
     return None
 
 

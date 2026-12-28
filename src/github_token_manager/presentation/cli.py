@@ -430,6 +430,50 @@ def _run_whoami(args: argparse.Namespace, deps: dict) -> int:
     if not token and deps.get("session_store") is not None:
         token = deps["session_store"].load()
     if not token:
+        app_uc = deps.get("app_token_use_case")
+        if app_uc is not None and app_uc.is_app_configured():
+            app_id = None
+            cfg_store = deps.get("config_store")
+            if cfg_store is not None:
+                try:
+                    app_id = cfg_store.load().get("app_id")
+                except UsageError:
+                    app_id = None
+            app_inst_uc = deps.get("app_installations_use_case")
+            if app_inst_uc is not None:
+                inst_payload = app_inst_uc.execute()
+                installations = (inst_payload.get("data") or {}).get("installations") or []
+                logins = [
+                    str(item.get("account"))
+                    for item in installations
+                    if isinstance(item, dict) and item.get("account")
+                ]
+                return _emit_json({
+                    "schema": "gtm/v1",
+                    "ok": True,
+                    "data": {
+                        "auth_mode": "github_app",
+                        "type": "GitHubApp",
+                        "login": logins[0] if len(logins) == 1 else None,
+                        "app_id": app_id,
+                        "installations": installations,
+                        "hint": "Autenticado mediante GitHub App (sin token personal).",
+                    },
+                })
+            return _emit_json({
+                "schema": "gtm/v1",
+                "ok": True,
+                "data": {
+                    "auth_mode": "github_app",
+                    "type": "GitHubApp",
+                    "configured": True,
+                    "app_id": app_id,
+                    "hint": (
+                        "GitHub App configurada (sin token personal). "
+                        "Usa 'gtm doctor --network' o 'gtm app installations' para verificar la conexión."
+                    ),
+                },
+            })
         raise UsageError(
             "CONFIG_ERROR",
             "Falta el token personal. Usa --token, define GTM_TOKEN o ejecuta 'gtm login'",

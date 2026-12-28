@@ -142,7 +142,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_doctor.add_argument("--network", action="store_true", help="Probar tambien contra la API real de GitHub")
     p_doctor.set_defaults(func=_h._run_doctor)
 
-    p_who = sub.add_parser("whoami", help="Comprueba con GitHub real usando un token personal")
+    p_who = sub.add_parser("whoami", help="Comprueba la identidad activa en GitHub (token personal o GitHub App)")
     p_who.add_argument("--token", help="Token personal (o define GTM_TOKEN). Nunca se muestra")
     p_who.set_defaults(func=_h._run_whoami)
 

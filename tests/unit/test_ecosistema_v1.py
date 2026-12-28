@@ -471,6 +471,86 @@ class EcosistemaV1Test(unittest.TestCase):
             permissions={"contents": "write", "workflows": "write"},
         )
 
+    def test_requires_github_token_e_infer_owner(self) -> None:
+        from github_token_manager.domain.github_command import (
+            infer_owner_from_command,
+            requires_github_token,
+        )
+
+        self.assertFalse(requires_github_token(["git", "init", "-b", "main"]))
+        self.assertFalse(requires_github_token(["git", "status"]))
+        self.assertFalse(requires_github_token(["git", "remote", "add", "origin", "https://github.com/Ydalgo/Test.git"]))
+        self.assertTrue(requires_github_token(["git", "push"]))
+        self.assertTrue(requires_github_token(["git", "clone", "https://github.com/Ydalgo/Test.git"]))
+        self.assertTrue(requires_github_token(["gh", "repo", "list", "Ydalgo"]))
+        self.assertEqual(infer_owner_from_command(["gh", "repo", "list", "Ydalgo"]), "Ydalgo")
+        self.assertEqual(infer_owner_from_command(["gh", "repo", "list", "Ydalgo", "--limit", "10"]), "Ydalgo")
+        self.assertIsNone(infer_owner_from_command(["gh", "repo", "list"]))
+        self.assertIsNone(infer_owner_from_command(["git", "init"]))
+
+    def test_exec_git_local_sin_sesion_ni_origin(self) -> None:
+        from github_token_manager.application.use_cases import ExecWithSessionUseCase
+
+        session_store = MagicMock()
+        session_store.load.return_value = None
+        auto_app = MagicMock()
+        auto_app.is_app_configured.return_value = True
+        captured: dict = {}
+
+        def fake_runner(cmd, env=None, **kwargs):
+            del kwargs
+            captured["cmd"] = list(cmd)
+            captured["env"] = dict(env or {})
+            return SimpleNamespace(returncode=0, stdout="", stderr="")
+
+        uc = ExecWithSessionUseCase(session_store=session_store, auto_app_use_case=auto_app)
+        rc = uc.execute(["git", "init", "-b", "main"], runner=fake_runner, base_env={"PATH": "/usr/bin"})
+        self.assertEqual(rc, 0)
+        self.assertEqual(captured["cmd"], ["git", "init", "-b", "main"])
+        self.assertNotIn("GITHUB_TOKEN", captured["env"])
+        self.assertNotIn("GH_TOKEN", captured["env"])
+        auto_app.issue_ephemeral_token.assert_not_called()
+
+    def test_issue_ephemeral_token_gh_repo_list_owner_sin_origin(self) -> None:
+        from datetime import datetime, timezone
+
+        from github_token_manager.application.use_cases import CreateInstallationTokenUseCase
+        from github_token_manager.errors import UsageError
+
+        cfg_store = MagicMock()
+        cfg_store.load.return_value = {"app_id": "123", "private_key_path": "clave.pem"}
+        key_provider = MagicMock()
+        key_provider.load_private_key.return_value = b"pem-fake"
+        signer = MagicMock()
+        signer.sign_app_jwt.return_value = "jwt-fake"
+        clock = MagicMock()
+        clock.now.return_value = datetime(2026, 1, 1, tzinfo=timezone.utc)
+        api = MagicMock()
+        api.get_installations.return_value = [{"id": 77, "account": {"login": "Ydalgo"}}]
+        api.create_installation_token.return_value = {"token": "ghs_fake_owner", "permissions": {"contents": "read"}}
+
+        uc = CreateInstallationTokenUseCase(
+            config_store=cfg_store,
+            key_provider=key_provider,
+            token_signer=signer,
+            clock=clock,
+            github_api=api,
+            remote_url_fn=lambda _dir: None,
+        )
+        token, meta = uc.issue_ephemeral_token(["gh", "repo", "list", "Ydalgo"])
+        self.assertEqual(token, "ghs_fake_owner")
+        self.assertEqual(meta["installation_id"], 77)
+        self.assertIsNone(meta["repositories"])
+        api.create_installation_token.assert_called_once_with(
+            "jwt-fake",
+            installation_id=77,
+            repositories=None,
+            permissions={"contents": "read"},
+        )
+        with self.assertRaises(UsageError) as ctx:
+            uc.issue_ephemeral_token(["git", "push"])
+        self.assertEqual(ctx.exception.code, "CONFIG_ERROR")
+
 
 if __name__ == "__main__":
     unittest.main()

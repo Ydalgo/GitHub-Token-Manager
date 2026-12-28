@@ -38,9 +38,11 @@ from github_token_manager.domain.backup_policy import (
 from github_token_manager.domain.github_command import (
     extract_git_workdir,
     find_forbidden_git_status_files,
+    infer_owner_from_command,
     infer_permissions_from_command,
     infer_repo_from_command,
     parse_github_repo_slug,
+    requires_github_token,
 )
 from github_token_manager.errors import AuthError, UsageError
 
@@ -420,11 +422,13 @@ class ExecWithSessionUseCase:
     def build_env(
         self,
         base_env: dict[str, str],
-        token: str,
+        token: str | None,
         is_git: bool = True,
         rewrite_ssh: bool = False,
     ) -> dict[str, str]:
         env = dict(base_env)
+        if not token:
+            return env
         env["GITHUB_TOKEN"] = token
         env["GH_TOKEN"] = token
         if not is_git:
@@ -524,7 +528,9 @@ class ExecWithSessionUseCase:
         if effective_perms is None and self._outgoing_push_touches_workflows(command, repo_dir=repo_dir, runner=runner):
             effective_perms = {"contents": "write", "workflows": "write"}
 
+        needs_token = requires_github_token(command)
         ephemeral_token: str | None = None
+        resolved: str | None = None
         if token:
             resolved = token
         elif auto_app:
@@ -541,15 +547,18 @@ class ExecWithSessionUseCase:
             app_ready = self._auto_app_use_case is not None and self._auto_app_use_case.is_app_configured()
             if not saved:
                 if app_ready:
-                    ephemeral_token, _ = self._auto_app_use_case.issue_ephemeral_token(
-                        command,
-                        repo_dir=repo_dir,
-                        permissions=effective_perms,
-                    )
-                    resolved = ephemeral_token
+                    if needs_token:
+                        ephemeral_token, _ = self._auto_app_use_case.issue_ephemeral_token(
+                            command,
+                            repo_dir=repo_dir,
+                            permissions=effective_perms,
+                        )
+                        resolved = ephemeral_token
+                    else:
+                        resolved = None
                 else:
                     raise UsageError("CONFIG_ERROR", "No hay sesión guardada; ejecuta 'gtm login' primero")
-            elif app_ready and not self._auto_app_use_case.is_cached_session_sufficient(
+            elif app_ready and needs_token and not self._auto_app_use_case.is_cached_session_sufficient(
                 saved,
                 command,
                 repo_dir=repo_dir,
@@ -600,6 +609,7 @@ class ExecWithSessionUseCase:
             completed = runner(command, env=env)
             if (
                 int(completed.returncode) != 0
+                and needs_token
                 and ephemeral_token is None
                 and token is None
                 and self._auto_app_use_case is not None
@@ -992,10 +1002,15 @@ class CreateInstallationTokenUseCase:
             command=command,
         )
         if not repositories or not inferred_owner:
-            raise UsageError(
-                "CONFIG_ERROR",
-                "No se pudo deducir el repositorio GitHub desde 'origin' o los argumentos del comando",
-            )
+            account_owner = infer_owner_from_command(command)
+            if account_owner:
+                inferred_owner = account_owner
+                repositories = None
+            else:
+                raise UsageError(
+                    "CONFIG_ERROR",
+                    "No se pudo deducir el repositorio GitHub desde 'origin' o los argumentos del comando",
+                )
         effective_perms = dict(permissions) if permissions else infer_permissions_from_command(command)
         _, jwt_token = self._build_jwt(config)
         installation_id = self._resolve_installation_id(None, inferred_owner, jwt_token)

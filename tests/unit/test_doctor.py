@@ -190,6 +190,60 @@ class DoctorCliTest(unittest.TestCase):
         payload = json.loads(err.getvalue())
         self.assertEqual(payload["error"]["code"], "CONFIG_ERROR")
 
+    def test_whoami_con_github_app_sin_token_personal_y_con_instalaciones(self) -> None:
+        class _FakeAppTokenUc:
+            def is_app_configured(self) -> bool:
+                return True
+
+        class _FakeInstallationsUc:
+            def execute(self) -> dict:
+                return {
+                    "schema": "gtm/v1",
+                    "ok": True,
+                    "data": {
+                        "installations": [
+                            {"id": 42, "account": "Ydalgo", "repository_selection": "all"},
+                        ]
+                    },
+                }
+
+        out, _ = self._streams()
+        deps = self._deps(out=out)
+        (self.dir / "config.json").write_text(
+            json.dumps({"app_id": "12345", "private_key_path": "clave.pem"}),
+            encoding="utf-8",
+        )
+        deps["app_token_use_case"] = _FakeAppTokenUc()
+        deps["app_installations_use_case"] = _FakeInstallationsUc()
+        code = run(["whoami"], deps=deps)
+        self.assertEqual(code, 0)
+        data = json.loads(out.getvalue())["data"]
+        self.assertEqual(data["auth_mode"], "github_app")
+        self.assertEqual(data["type"], "GitHubApp")
+        self.assertEqual(data["login"], "Ydalgo")
+        self.assertEqual(data["app_id"], "12345")
+        self.assertEqual(len(data["installations"]), 1)
+
+    def test_whoami_con_github_app_sin_consulta_instalaciones(self) -> None:
+        class _FakeAppTokenUc:
+            def is_app_configured(self) -> bool:
+                return True
+
+        out, _ = self._streams()
+        deps = self._deps(out=out)
+        (self.dir / "config.json").write_text(
+            json.dumps({"app_id": "999", "private_key_path": "clave.pem"}),
+            encoding="utf-8",
+        )
+        deps["app_token_use_case"] = _FakeAppTokenUc()
+        code = run(["whoami"], deps=deps)
+        self.assertEqual(code, 0)
+        data = json.loads(out.getvalue())["data"]
+        self.assertEqual(data["auth_mode"], "github_app")
+        self.assertTrue(data["configured"])
+        self.assertEqual(data["app_id"], "999")
+        self.assertIn("gtm doctor --network", data["hint"])
+
     def test_init_crea_plantilla(self) -> None:
         out, _ = self._streams()
         code = run(["init", "--app-id", "12345"], deps=self._deps(out=out))
