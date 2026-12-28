@@ -14,6 +14,7 @@ Mientras el proyecto no tenga una primera versión funcional, los cambios corres
 
 ### Corregido
 
+- **Detección de colisiones de `gtm` en `PATH` (`herramientas/windows/instalar_path.ps1`)**: añadida la función `Test-GtmPathCollisions` y el flag `-SoloVerificar` para detectar ejecutables `gtm` duplicados o huérfanos con mayor prioridad en `PATH` (por ejemplo, restos de una instalación `pip` interrumpida en Anaconda) y avisar antes de que oculten al shim `%USERPROFILE%\.local\bin\gtm.cmd` (`RM-32-11`).
 - **Python embebido en Windows (`asegurar_python.ps1` y `preparar_runtime.py`)**: escrita la ruta relativa `..\..\src` sin BOM UTF-8 en `python*._pth` (Python 3.12 embebido resolvía `../../src` como `runtime\python\src` causando `No module named github_token_manager`).
 - **Lanzador Windows (`lanzador.cmd`)**: corregida la expansión de `%RC%` fuera de bloque entre paréntesis para mostrar el código real de salida en caso de error.
 - **Guía web (`web_guide.py`)**: corregida la invocación a `BootstrapUseCase.execute(check_only=False)`, añadido fallback que instala `PyJWT` y `cryptography` directamente en `runtime\python\Lib\site-packages` mediante el Python del sistema cuando el embebido no incluye `pip`, y refresco en caliente de `_token_signer` tras la instalación.

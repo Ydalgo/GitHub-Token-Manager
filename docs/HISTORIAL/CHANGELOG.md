@@ -2,6 +2,13 @@
 
 Registro cronológico inverso de los cambios relevantes del proyecto. El resumen de cambios se mantiene en el [CHANGELOG.md](../../CHANGELOG.md) de la raíz.
 
+## 2026-12-28 — Detección preventiva de colisiones de `gtm` en `PATH` (`RM-32-11`)
+
+| Área | Cambio | Estado |
+|---|---|---|
+| Instalador PATH Windows (`herramientas/windows/instalar_path.ps1`) | Añadida `Test-GtmPathCollisions` (`Normalize-PathSafe`) para inspeccionar `Get-Command gtm -All`, advertir cuando otro ejecutable `gtm` oculta el shim `%USERPROFILE%\.local\bin\gtm.cmd` o existe con menor prioridad, y añadido el parámetro `-SoloVerificar` para comprobar sin modificar `PATH` | Implementado |
+| Entorno y hoja de ruta (`docs/ROADMAP.md`) | Completado `RM-32-11` tras eliminar los restos corruptos de `github-token-manager` en Anaconda (`gtm.exe`, `~ithub_token_manager`, `~ithub_token_manager-0.3.3.dist-info`) y confirmar `gtm status` (`gtm/v1`, `ok: true`) | Verificado |
+
 ## 2026-12-25 — Adopcion de `ECOSISTEMA_V1` (`gtm` `0.3.0`)
 
 | Área | Cambio | Estado |
