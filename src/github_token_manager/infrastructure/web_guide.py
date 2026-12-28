@@ -10,9 +10,15 @@ from __future__ import annotations
 
 import html
 import http.server
+import importlib.util
 import json
+import os
 import secrets
+import shutil
+import subprocess
+import sys
 import threading
+import time
 from pathlib import Path
 from typing import Any
 
@@ -23,6 +29,144 @@ _STATIC_CONTENT_TYPES: dict[str, str] = {
     "/static/gtm.css": "text/css; charset=utf-8",
     "/static/gtm.js": "application/javascript; charset=utf-8",
 }
+
+
+_FILE_FILTERS: dict[str, str] = {
+    "pem": "Claves PEM (*.pem)|*.pem|Todos los archivos (*.*)|*.*",
+    "gtmpem": "Claves cifradas (*.gtmpem)|*.gtmpem|Todos los archivos (*.*)|*.*",
+    "": "Todos los archivos (*.*)|*.*",
+}
+
+
+def _open_native_picker(mode: str, file_filter: str = "") -> str | None:
+    """Abre un selector nativo de carpeta o archivo y devuelve la ruta elegida."""
+    safe_mode = "folder" if mode == "folder" else "file"
+    safe_filter = _FILE_FILTERS.get(file_filter, _FILE_FILTERS[""])
+    if os.name == "nt":
+        if safe_mode == "folder":
+            ps_script = (
+                "Add-Type -AssemblyName System.Windows.Forms; "
+                "$d = New-Object System.Windows.Forms.FolderBrowserDialog; "
+                "$d.Description = 'Selecciona la carpeta de configuracion'; "
+                "if ($d.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) { "
+                "[Console]::Out.Write($d.SelectedPath) }"
+            )
+        else:
+            ps_script = (
+                "Add-Type -AssemblyName System.Windows.Forms; "
+                "$d = New-Object System.Windows.Forms.OpenFileDialog; "
+                f"$d.Filter = '{safe_filter}'; "
+                "if ($d.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) { "
+                "[Console]::Out.Write($d.FileName) }"
+            )
+        proc = subprocess.run(
+            ["powershell", "-NoProfile", "-STA", "-Command", ps_script],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            timeout=120,
+        )
+        selected = (proc.stdout or "").strip()
+        return selected or None
+
+    cmd = ["zenity", "--file-selection"]
+    if safe_mode == "folder":
+        cmd.append("--directory")
+    try:
+        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=120)
+    except OSError:
+        return None
+    selected = (proc.stdout or "").strip() if proc.returncode == 0 else ""
+    return selected or None
+
+
+def _install_pyjwt_in_system_python() -> tuple[bool, str, str]:
+    """Busca un Python del sistema con pip e instala PyJWT y cryptography."""
+    candidates: list[str] = []
+    if os.name == "nt":
+        try:
+            where_proc = subprocess.run(
+                ["where", "python"],
+                capture_output=True,
+                text=True,
+                timeout=10,
+            )
+            if where_proc.returncode == 0:
+                candidates.extend(ln.strip() for ln in where_proc.stdout.splitlines() if ln.strip())
+        except (OSError, subprocess.SubprocessError):
+            pass
+    for name in ("python3", "python"):
+        found = shutil.which(name)
+        if found and found not in candidates:
+            candidates.append(found)
+
+    current_exe = os.path.normcase(os.path.abspath(sys.executable))
+    runtime_dir = Path(sys.executable).resolve().parent
+    site_packages = runtime_dir / "Lib" / "site-packages"
+    py_ver = f"{sys.version_info.major}.{sys.version_info.minor}"
+
+    for py_bin in candidates:
+        norm = os.path.normcase(os.path.abspath(py_bin))
+        if norm == current_exe or "windowsapps" in norm:
+            continue
+        try:
+            pip_chk = subprocess.run(
+                [py_bin, "-m", "pip", "--version"],
+                capture_output=True,
+                text=True,
+                timeout=15,
+            )
+            if pip_chk.returncode != 0:
+                continue
+            site_packages.mkdir(parents=True, exist_ok=True)
+            inst = subprocess.run(
+                [
+                    py_bin,
+                    "-m",
+                    "pip",
+                    "install",
+                    "--python-version",
+                    py_ver,
+                    "--only-binary=:all:",
+                    "--upgrade",
+                    "--target",
+                    str(site_packages),
+                    "PyJWT",
+                    "cryptography",
+                ],
+                capture_output=True,
+                text=True,
+                timeout=180,
+            )
+            if inst.returncode == 0:
+                for pth_file in runtime_dir.glob("python*._pth"):
+                    lines = [ln.rstrip("\r\n") for ln in pth_file.read_text(encoding="utf-8-sig").splitlines()]
+                    if "Lib\\site-packages" not in lines and "Lib/site-packages" not in lines:
+                        lines.insert(1 if len(lines) > 0 else 0, "Lib\\site-packages")
+                        pth_file.write_text("\n".join(lines) + "\n", encoding="utf-8")
+                sp_str = str(site_packages)
+                if sp_str not in sys.path:
+                    sys.path.insert(0, sp_str)
+                return True, py_bin, ""
+            return False, py_bin, (inst.stderr or inst.stdout or "").strip()[:300]
+        except (OSError, subprocess.SubprocessError) as exc:
+            return False, py_bin, type(exc).__name__
+    return False, "", "No se encontro un Python del sistema con pip disponible."
+
+
+def _refresh_token_signers(deps: dict[str, Any]) -> None:
+    """Actualiza _token_signer en casos de uso si PyJWT acaba de instalarse."""
+    if not (importlib.util.find_spec("jwt") and importlib.util.find_spec("cryptography")):
+        return
+    try:
+        from github_token_manager.infrastructure.jwt_signer import PyJwtSigner
+
+        signer = PyJwtSigner()
+    except ImportError:
+        return
+    for val in deps.values():
+        if hasattr(val, "_token_signer") and getattr(val, "_token_signer", None) is None:
+            setattr(val, "_token_signer", signer)
 
 
 def resolve_web_static_dir(project_root: Path | None = None) -> Path:
@@ -111,6 +255,7 @@ def collect_environment_status(deps: dict[str, Any]) -> dict[str, Any]:
         "tools": tools_data,
         "runtime_present": runtime_present,
         "binarios_present": binarios_present,
+        "pyjwt_available": bool(importlib.util.find_spec("jwt") and importlib.util.find_spec("cryptography")),
         "configured": doctor_ok,
         "checks": doctor_checks,
         "next_step": next_step,
@@ -133,9 +278,11 @@ def _render_html(csrf_token: str, status: dict[str, Any], project_root: Path | N
         if configured
         else ""
     )
+    pyjwt_ok = bool(status.get("pyjwt_available"))
     client_config = {
         "csrf": csrf_token,
         "portableCfg": str(status.get("portable_config_dir", "")),
+        "pyjwtAvailable": pyjwt_ok,
     }
 
     return _render_template(
@@ -183,6 +330,7 @@ class WebGuideServer:
         self._httpd: http.server.ThreadingHTTPServer | None = None
         self._thread: threading.Thread | None = None
         self._manifest_session: dict[str, Any] | None = None
+        self._login_session: dict[str, Any] | None = None
         self.url: str = ""
 
     def _close_manifest_session(self) -> None:
@@ -281,6 +429,30 @@ class WebGuideServer:
                         else:
                             self._send_json(200, {"done": True, "ok": True, "data": res})
                         return
+                    if path == "/api/login/status":
+                        lsess = parent._login_session
+                        if lsess is None:
+                            self._send_json(200, {"done": False, "active": False})
+                            return
+                        if not lsess["done_event"].is_set():
+                            self._send_json(200, {"done": False, "active": True})
+                            return
+                        err = lsess["error_box"][0] if lsess["error_box"] else None
+                        res = dict(lsess["result_box"]) if lsess["result_box"] else {}
+                        parent._login_session = None
+                        if err is not None:
+                            self._send_json(200, {"done": True, "ok": False, "error": {"message": str(err)}})
+                        else:
+                            self._send_json(
+                                200,
+                                {
+                                    "done": True,
+                                    "ok": True,
+                                    "message": res.get("message") or "Sesion iniciada correctamente en GitHub.",
+                                    "data": res,
+                                },
+                            )
+                        return
                     self._send_json(404, {"ok": False, "error": {"message": "Ruta no encontrada"}})
                 except (BrokenPipeError, ConnectionAbortedError, ConnectionResetError):
                     pass
@@ -335,8 +507,93 @@ class WebGuideServer:
                         return
 
                     if path == "/api/doctor":
+                        _refresh_token_signers(parent._deps)
                         res = parent._deps["doctor_use_case"].execute(check_network=True)
                         self._send_json(200, res)
+                        return
+
+                    if path == "/api/login/start":
+                        from github_token_manager.application.use_cases import StartSessionUseCase
+                        from github_token_manager.infrastructure.oauth import GitHubOAuthDeviceFlow
+
+                        client_id = str(body.get("client_id") or StartSessionUseCase.DEFAULT_CLIENT_ID).strip()
+                        scope = str(body.get("scope") or "repo workflow").strip()
+                        oauth = parent._deps.get("oauth_client") or GitHubOAuthDeviceFlow()
+                        code_info = oauth.request_device_code(client_id, scope)
+                        device_code = str(code_info.get("device_code") or "")
+                        user_code = str(code_info.get("user_code") or "")
+                        verification_uri = str(code_info.get("verification_uri") or "https://github.com/login/device")
+                        interval = max(1, int(code_info.get("interval") or 5))
+                        expires_in = max(30, int(code_info.get("expires_in") or 900))
+                        if not device_code or not user_code:
+                            self._send_json(
+                                502,
+                                {"ok": False, "error": {"message": "GitHub no devolvio un codigo de dispositivo valido."}},
+                            )
+                            return
+
+                        done_ev = threading.Event()
+                        result_box: dict[str, Any] = {}
+                        error_box: list[str] = []
+                        parent._login_session = {
+                            "done_event": done_ev,
+                            "result_box": result_box,
+                            "error_box": error_box,
+                        }
+
+                        def _poll_device_login() -> None:
+                            deadline = time.monotonic() + expires_in
+                            wait_sec = interval
+                            try:
+                                while time.monotonic() < deadline and not parent.shutdown_event.is_set():
+                                    time.sleep(wait_sec)
+                                    if parent.shutdown_event.is_set():
+                                        return
+                                    tok = oauth.poll_access_token(client_id, device_code)
+                                    access_token = tok.get("access_token")
+                                    if access_token:
+                                        store = parent._deps.get("session_store")
+                                        if store is not None:
+                                            store.save(str(access_token))
+                                        login_name = ""
+                                        whoami_uc = parent._deps.get("whoami_use_case")
+                                        if whoami_uc is not None:
+                                            try:
+                                                who = whoami_uc.execute(str(access_token))
+                                                login_name = str((who.get("data") or {}).get("login") or "")
+                                            except Exception:
+                                                login_name = ""
+                                        result_box["login"] = login_name
+                                        result_box["message"] = (
+                                            f"Sesion iniciada como {login_name}."
+                                            if login_name
+                                            else "Sesion iniciada correctamente en GitHub."
+                                        )
+                                        done_ev.set()
+                                        return
+                                    err_code = str(tok.get("error") or "")
+                                    if err_code == "slow_down":
+                                        wait_sec += 5
+                                    elif err_code in ("expired_token", "access_denied"):
+                                        error_box.append("La autorizacion fue cancelada o expiro en GitHub.")
+                                        done_ev.set()
+                                        return
+                                error_box.append("Tiempo de espera agotado esperando autorizacion en GitHub.")
+                            except Exception as exc:
+                                error_box.append(str(exc))
+                            finally:
+                                done_ev.set()
+
+                        threading.Thread(target=_poll_device_login, daemon=True).start()
+                        self._send_json(
+                            200,
+                            {
+                                "ok": True,
+                                "user_code": user_code,
+                                "verification_uri": verification_uri,
+                                "interval": interval,
+                            },
+                        )
                         return
 
                     if path == "/api/setup/start":
@@ -397,11 +654,98 @@ class WebGuideServer:
                         self._send_json(200, res)
                         return
 
+                    if path == "/api/browse":
+                        mode = str(body.get("mode") or "file").strip()
+                        file_filter = str(body.get("filter") or "").strip()
+                        picker = parent._deps.get("path_picker_fn") or _open_native_picker
+                        selected = picker(mode, file_filter)
+                        self._send_json(
+                            200,
+                            {
+                                "ok": True,
+                                "path": selected or "",
+                                "cancelled": not bool(selected),
+                            },
+                        )
+                        return
+
+                    if path == "/api/bootstrap":
+                        uc = parent._deps.get("bootstrap_use_case")
+                        if uc is None:
+                            self._send_json(
+                                400,
+                                {
+                                    "ok": False,
+                                    "error": {"code": "UNAVAILABLE", "message": "Instalador automatico no disponible"},
+                                },
+                            )
+                            return
+                        res = uc.execute(check_only=False)
+                        if not res.get("ok") and not res.get("error"):
+                            data_obj = res.get("data") or {}
+                            deps_map = data_obj.get("dependencies") or data_obj.get("actions") or {}
+                            pyjwt_act = deps_map.get("pyjwt_crypto", {})
+                            detail = str(pyjwt_act.get("detail") or "")
+                            if "No module named pip" in detail:
+                                fallback_fn = parent._deps.get("system_pyjwt_installer") or _install_pyjwt_in_system_python
+                                ok_sys, py_path, err_sys = fallback_fn()
+                                if ok_sys:
+                                    _refresh_token_signers(parent._deps)
+                                    self._send_json(
+                                        200,
+                                        {
+                                            "ok": True,
+                                            "message": "PyJWT y cryptography instalados y listos para usar.",
+                                            "data": {"python": py_path, "restart_required": False},
+                                        },
+                                    )
+                                    return
+                                res["error"] = {
+                                    "code": "MISSING_PIP",
+                                    "message": "El Python embebido en runtime/python no incluye pip.",
+                                    "sugerencia": (
+                                        err_sys
+                                        or "Ejecuta 'python -m pip install PyJWT cryptography' en tu terminal "
+                                        "y reinicia lanzador.cmd."
+                                    ),
+                                }
+                            else:
+                                res["error"] = {
+                                    "code": "BOOTSTRAP_FAILED",
+                                    "message": detail or "No se pudieron instalar las dependencias automaticamente.",
+                                }
+                        self._send_json(200, res)
+                        return
+
                     if path == "/api/shutdown":
                         parent.shutdown_event.set()
                         self._send_json(200, {"ok": True, "closed": True})
                         return
 
+                    if path == "/api/login/status":
+                        lsess = parent._login_session
+                        if lsess is None:
+                            self._send_json(200, {"done": False, "active": False})
+                            return
+                        if not lsess["done_event"].is_set():
+                            self._send_json(200, {"done": False, "active": True})
+                            return
+                        err = lsess["error_box"][0] if lsess["error_box"] else None
+                        res = dict(lsess["result_box"]) if lsess["result_box"] else {}
+                        parent._login_session = None
+                        if err is not None:
+                            self._send_json(200, {"done": True, "ok": False, "error": {"message": str(err)}})
+                        else:
+                            self._send_json(
+                                200,
+                                {
+                                    "done": True,
+                                    "ok": True,
+                                    "message": res.get("message") or "Sesion iniciada correctamente en GitHub.",
+                                    "data": res,
+                                },
+                            )
+                        return
                     self._send_json(404, {"ok": False, "error": {"message": "Ruta no encontrada"}})
                 except AppError as exc:
                     self._send_json(400, {"ok": False, "error": {"code": exc.code, "message": str(exc)}})

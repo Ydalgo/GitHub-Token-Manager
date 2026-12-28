@@ -63,13 +63,16 @@ Write-Host "[GTM] Extrayendo Python embebido en $RuntimeDir..."
 Expand-Archive -Path $ZipPath -DestinationPath $RuntimeDir -Force
 Remove-Item -Force -ErrorAction SilentlyContinue $ZipPath
 
-# Configurar python*._pth para que encuentre src/ sin depender del sistema (ADR-0002)
+# Configurar python*._pth para que encuentre src\ sin depender del sistema (ADR-0002)
+$Utf8NoBom = New-Object System.Text.UTF8Encoding $false
 Get-ChildItem -Path $RuntimeDir -Filter "python*._pth" | ForEach-Object {
-    $Lines = Get-Content -Path $_.FullName -Encoding UTF8
-    if ($Lines -notcontains "../../src" -and $Lines -notcontains "..\..\src") {
-        $NewLines = @("../../src") + $Lines
-        Set-Content -Path $_.FullName -Value $NewLines -Encoding UTF8
+    $Lines = Get-Content -Path $_.FullName -Encoding UTF8 | ForEach-Object {
+        if ($_ -eq "../../src") { "..\..\src" } else { $_ }
     }
+    if ($Lines -notcontains "..\..\src") {
+        $Lines = @("..\..\src") + @($Lines)
+    }
+    [System.IO.File]::WriteAllLines($_.FullName, [string[]]$Lines, $Utf8NoBom)
 }
 
 Write-Host "[GTM] Python embebido instalado y verificado correctamente."

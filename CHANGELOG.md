@@ -10,6 +10,25 @@ Mientras el proyecto no tenga una primera versión funcional, los cambios corres
 
 ---
 
+## [0.3.5] — 2026-12-28
+
+### Corregido
+
+- **Python embebido en Windows (`asegurar_python.ps1` y `preparar_runtime.py`)**: escrita la ruta relativa `..\..\src` sin BOM UTF-8 en `python*._pth` (Python 3.12 embebido resolvía `../../src` como `runtime\python\src` causando `No module named github_token_manager`).
+- **Lanzador Windows (`lanzador.cmd`)**: corregida la expansión de `%RC%` fuera de bloque entre paréntesis para mostrar el código real de salida en caso de error.
+- **Guía web (`web_guide.py`)**: corregida la invocación a `BootstrapUseCase.execute(check_only=False)`, añadido fallback que instala `PyJWT` y `cryptography` directamente en `runtime\python\Lib\site-packages` mediante el Python del sistema cuando el embebido no incluye `pip`, y refresco en caliente de `_token_signer` tras la instalación.
+
+### Mejorado
+
+- **Guía web interactiva (`inicio.html`, `gtm.css`, `gtm.js`, `web_guide.py`)**:
+  - Tema claro por defecto, barra de progreso interactiva y banner con el siguiente paso recomendado.
+  - Pasos completados (incluyendo Paso 4 tras diagnóstico válido) contraídos automáticamente y recuperables a demanda, con actualización inmediata tras cada acción.
+  - Inicio de sesión rápido con GitHub (OAuth Device Flow con `DEFAULT_CLIENT_ID`) como opción principal en el Paso 2 (`/api/login/start` y `/api/login/status`).
+  - Selector nativo de archivos y carpetas (**Examinar...** vía `/api/browse`) en los campos de ruta.
+  - Salida legible en español con lista de comprobaciones y detalle JSON desplegable.
+
+---
+
 ## [0.3.4] — 2026-12-26
 
 ### Corregido

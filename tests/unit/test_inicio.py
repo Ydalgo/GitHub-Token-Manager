@@ -169,6 +169,51 @@ class WebGuideAndInicioTest(unittest.TestCase):
                 code, setup_res = _post_json(url + "api/setup/start", {"app_name": "mi-app"}, csrf)
                 self.assertEqual(code, 200)
                 self.assertEqual(setup_res["start_url"], "http://127.0.0.1:9999/")
+
+                # Bootstrap llama a execute(check_only=False) sin TypeError
+                bootstrap_uc = MagicMock()
+                bootstrap_uc.execute.return_value = {"schema": "gtm/v1", "ok": True, "data": {"actions": {}}}
+                deps["bootstrap_use_case"] = bootstrap_uc
+                code, boot_res = _post_json(url + "api/bootstrap", {}, csrf)
+                self.assertEqual(code, 200)
+                self.assertTrue(boot_res["ok"])
+                bootstrap_uc.execute.assert_called_once_with(check_only=False)
+
+                # Si falta pip en el embebido, /api/bootstrap instala en el Python del sistema
+                bootstrap_uc.execute.return_value = {
+                    "schema": "gtm/v1",
+                    "ok": False,
+                    "data": {"dependencies": {"pyjwt_crypto": {"status": "error", "detail": "No module named pip"}}},
+                }
+                deps["system_pyjwt_installer"] = lambda: (True, "C:/Python314/python.exe", "")
+                code, boot_fb = _post_json(url + "api/bootstrap", {}, csrf)
+                self.assertEqual(code, 200)
+                self.assertTrue(boot_fb["ok"])
+                self.assertFalse(boot_fb["data"]["restart_required"])
+
+                # Browse devuelve la ruta seleccionada sin abrir dialogo real en test
+                deps["path_picker_fn"] = lambda mode, flt: "C:/tmp/mi-app.pem" if mode == "file" else "C:/tmp"
+                code, browse_res = _post_json(url + "api/browse", {"mode": "file", "filter": "pem"}, csrf)
+                self.assertEqual(code, 200)
+                self.assertTrue(browse_res["ok"])
+                self.assertEqual(browse_res["path"], "C:/tmp/mi-app.pem")
+                self.assertFalse(browse_res["cancelled"])
+
+                # Login rapido OAuth Device Flow devuelve user_code y guarda sesion al completar
+                fake_oauth = MagicMock()
+                fake_oauth.request_device_code.return_value = {
+                    "device_code": "dev-123",
+                    "user_code": "ABCD-1234",
+                    "verification_uri": "https://github.com/login/device",
+                    "interval": 1,
+                    "expires_in": 30,
+                }
+                fake_oauth.poll_access_token.return_value = {"access_token": "tok-demo"}
+                deps["oauth_client"] = fake_oauth
+                code, login_start = _post_json(url + "api/login/start", {}, csrf)
+                self.assertEqual(code, 200)
+                self.assertTrue(login_start["ok"])
+                self.assertEqual(login_start["user_code"], "ABCD-1234")
             finally:
                 server.stop()
 

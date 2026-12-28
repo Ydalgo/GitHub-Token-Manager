@@ -77,24 +77,25 @@ if not defined PYTHON_BIN (
     exit /b 1
 )
 
-if "%SIN_ARGS%"=="1" (
-    "%PYTHON_BIN%" -c "import jwt" >nul 2>nul
-    if errorlevel 1 (
-        echo [AVISO] PyJWT no esta instalado en "%PYTHON_BIN%".
-        echo         Para usar GitHub Apps ^(RS256^), ejecuta:
-        echo           "%PYTHON_BIN%" -m pip install PyJWT cryptography
-        echo.
-    )
-    "%PYTHON_BIN%" -m github_token_manager inicio
-    set "RC=%ERRORLEVEL%"
-    if not "%RC%"=="0" (
-        echo.
-        echo [AVISO] El asistente termino con codigo %RC%.
-        echo         Revisa los mensajes anteriores antes de cerrar esta ventana.
-        pause
-    )
-    exit /b %RC%
-) else (
-    "%PYTHON_BIN%" -m github_token_manager %*
-    exit /b %ERRORLEVEL%
+if not "%SIN_ARGS%"=="1" goto :con_args
+
+"%PYTHON_BIN%" -c "import jwt" >nul 2>nul
+if errorlevel 1 (
+    echo [AVISO] PyJWT no esta instalado en "%PYTHON_BIN%".
+    echo         Para usar GitHub Apps ^(RS256^), ejecuta:
+    echo           "%PYTHON_BIN%" -m pip install PyJWT cryptography
+    echo.
 )
+"%PYTHON_BIN%" -m github_token_manager inicio
+set "RC=%ERRORLEVEL%"
+if not "%RC%"=="0" (
+    echo.
+    echo [AVISO] El asistente termino con codigo %RC%.
+    echo         Revisa los mensajes anteriores antes de cerrar esta ventana.
+    pause
+)
+exit /b %RC%
+
+:con_args
+"%PYTHON_BIN%" -m github_token_manager %*
+exit /b %ERRORLEVEL%
